@@ -1,0 +1,52 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="UTF-8">
+<title>TEST</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body style="">
+<canvas id="cv" width="1576" height="727"></canvas>
+<div id="ui"><div id="loadscr"><div class="lt">天生<span>杀手</span></div><div class="lpct" style="letter-spacing:6px">点 击 进 入</div><div class="ltip">BORN TO BE · 建议佩戴耳机</div></div><div id="hud"><div class="crosshair" style="display: none; left: 0px; top: 0px;"></div><div class="prompt" style="position:absolute;left:50%;bottom:20vh;transform:translateX(-50%);font-size:14px;letter-spacing:3px;background:rgba(0,0,0,.55);padding:8px 18px;border:1px solid var(--line)">⚑ 抓小偷！追上那个穿黑衣的家伙（26s）</div></div><div id="keyhint"><div class="kh-t">漫游操作</div><div class="kh-r"><b>A / D</b><span>移动</span></div><div class="kh-r"><b>空格</b><span>跳跃 / 二段跳</span></div><div class="kh-r"><b>E</b><span>互动 / 进入</span></div><div class="kh-r"><b>F</b><span>揍人 (升星)</span></div><div class="kh-r"><b>P</b><span>手机</span></div><div class="kh-r"><b>Esc</b><span>菜单</span></div></div><div id="dlg" style="display: block;"><div class="who" style="background:#7fe08a">课代表</div><div class="txt">晚上去操场逛逛？</div></div></div>
+<div id="result" style="position:absolute;top:0;left:0;background:#000;color:#0f0;font:12px monospace;padding:6px;z-index:999">ROAM: OK (60f)
+SHOOT: OK (60f)
+SNEAK: OK (60f)
+ALL DONE</div>
+<script src="js/core.js"></script>
+<script src="js/map.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/roam.js"></script>
+<script src="js/story.js"></script>
+<script src="js/main.js"></script>
+<script>
+(function(){
+window.onerror=function(m,s,l){var r=document.getElementById('result');if(r)r.textContent='ERR: '+m+' @'+l;return true};
+try{
+var tcv=document.getElementById('cv'),tctx=tcv.getContext('2d');
+var log=[];
+function out(t){log.push(t);document.getElementById('result').textContent=log.join('\n')}
+function runMode(modeName,startFn,frames){
+  try{
+    startFn();
+    for(var i=0;i<frames;i++){
+      if(G.mode&&G.mode.update)G.mode.update(1/60);
+      if(G.mode&&G.mode.draw)G.mode.draw();
+    }
+    out(modeName+': OK ('+frames+'f)');
+  }catch(e){out(modeName+': FAIL '+e.message)}
+  try{if(G.mode){G.mode=null;HUD.hide();HUD.clearPrompt();HUD.hideKeys();HUD.hideWeapon()}}catch(e){}
+}
+runMode('ROAM',function(){ROAM.start(1500)},60);
+runMode('SHOOT',function(){SHOOT.start({arena:{x:0,y:0,w:1200,h:620},enemies:[{x:600},{x:900}],killN:2},function(){})},60);
+runMode('SNEAK',function(){SNEAK.start({arena:{x:0,y:0,w:1200,h:620},goal:{x:1100},guards:[{x:500,a0:0,a1:1.2},{x:800,a0:2,a1:3}]},function(){})},60);
+ROAM.start(1500);
+for(var i=0;i<60;i++){G.mode.update(1/60);G.mode.draw()}
+var s=ROAM.s;
+if(s){s.wanted=3;s.evt={type:'delivery',pickup:1300,drop:1700,stage:0,t:30};
+  for(var i=0;i<30;i++){G.mode.update(1/60);G.mode.draw()}}
+out('ALL DONE');
+}catch(e){out('FATAL: '+e.message)}
+})();
+</script>
+
+
+</body></html>
