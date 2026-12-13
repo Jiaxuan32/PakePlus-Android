@@ -21,7 +21,12 @@ const BOOT={
       const sk=document.getElementById('skipbtn');if(sk)sk.remove();
       try{v.pause()}catch(e){}
       v.style.opacity=0; // 极短淡出，无缝衔接主菜单，无额外过渡页
-      setTimeout(()=>{v.style.display='none';if(G.state==='boot')MENU.show()},480);
+      setTimeout(()=>{v.style.display='none';
+        if(G.state==='boot'){
+          // 首次游玩：不进主页，直接走「九年前 · 江苏北通海门」标题卡 + 首劫过场 + 序章任务
+          if(!SV.d.introSeen){FIRSTPLAY.start()}else{MENU.show()}
+        }
+      },480);
     };
     // 跳过开场：右下角低调按钮，或按 Esc / 空格 / 回车
     function skipKey(e){
@@ -59,6 +64,88 @@ const BOOT={
       showSoundBtn();
     });
     // 不设置固定秒数兜底，避免长视频尚未播完就被切入主菜单
+  }
+};
+
+/* ================= 首次游玩：九年前 · 江苏北通海门 — 标题卡 + GTA5 风格首劫过场 ================= */
+const FIRSTPLAY={
+  start(){
+    G.state='cut';MENU.hide();HUD.hide();DLG.hideAll();PHONE.close();
+    AU.stopMusic();
+    this.titleCard(['9  年  前','江 苏 · 北 通 · 海 门'],()=>this.cutscene());
+  },
+  /* 居中标题卡：黑底淡入淡出，GTA5 式地点/时间戳 */
+  titleCard(lines,cb){
+    const d=el(`<div id="fptitle" style="position:fixed;inset:0;background:#000;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;transition:opacity 1.1s">
+      ${lines.map((l,i)=>`<div style="font-weight:300;letter-spacing:${i===0?'14px':'7px'};color:#e8e4dc;${i===0?'font-size:clamp(30px,4.4vw,52px)':'font-size:clamp(15px,2vw,23px);margin-top:18px;opacity:.62'}">${l}</div>`).join('')}
+    </div>`);
+    document.body.appendChild(d);
+    requestAnimationFrame(()=>{d.style.opacity=1});
+    setTimeout(()=>{d.style.opacity=0;setTimeout(()=>{d.remove();cb&&cb()},1100)},3400);
+  },
+  /* 高质量 GTA5 风格首劫过场：雨夜仓库外景 → 内景三人 → 冲突爆发 */
+  cutscene(){
+    const sc=[
+      // —— 外景：雨夜老仓库 ——
+      {trans:'fade'},{scene:'warehouse_ext'},{shot:'wide'},
+      {say:['','江苏 · 北通 · 海门 · 九年前'],dur:2.6},
+      {say:['','凌晨两点，雨下得像有人在天上往下泼水。'],dur:3.4},
+      {shot:'medium'},
+      {say:['','城郊老仓库，墙皮剥落，铁门上的锈比门还重。'],dur:3.4},
+      {shot:'low'},
+      {say:['','三个穷得叮当响的小子，盯上了里面一整柜私酒。'],dur:3.6},
+      {trans:'dip'},{wait:.3},
+      // —— 切到内景 ——
+      {scene:'warehouse'},{shot:'wide'},
+      {say:['','仓库里黑得能吞掉手电光。'],dur:2.8},
+      {enter:'jiaxuan',x:.32,act:'walk'},
+      {shot:'ots'},
+      {say:['jiaxuan','都听着——'],act:'point'},
+      {say:['jiaxuan','搬箱子，走人。看门的废话，直接干。'],act:'point'},
+      {enter:'jiakai',x:.66,act:'walk'},
+      {shot:'two'},
+      {say:['jiakai','废话？'],act:'gesture'},
+      {say:['jiakai','老子一个字都懒得跟他们逼逼。'],act:'gesture'},
+      {shot:'close'},
+      {say:['jiaxuan','信你个鬼。'],act:'point'},
+      {say:['jiaxuan','我把话撂这——谁先开枪，谁自己扛。'],act:'point'},
+      {enter:'laoweng',x:.86},
+      {shot:'wide'},
+      {say:['laoweng','……别扯了。'],name:'老温',act:'lean'},
+      {say:['laoweng','巷口那辆面包车，蹲十五分钟没熄火——不对劲。'],name:'老温',act:'lean'},
+      {move:'jiaxuan',x:.44},
+      {shot:'ots'},
+      {say:['jiaxuan','条子？'],act:'point'},
+      {say:['laoweng','比条子还难缠。'],name:'老温',act:'gesture'},
+      {say:['laoweng','是保安，还是收过黑钱的那种。'],name:'老温',act:'gesture'},
+      {shot:'close'},
+      {say:['jiakai','那敢情好，'],act:'gesture'},
+      {say:['jiakai','干完顺手把他们的钱也卷了。'],act:'gesture'},
+      {shake:4},
+      {say:['jiaxuan','闭嘴，干活。'],act:'point',urgent:true},
+      {say:['jiaxuan','老温，门口给我把住。'],act:'point'},
+      {shot:'wide'},
+      {move:'laoweng',x:.92},
+      {burst:1},{shake:6},
+      {trans:'cut'},{wait:.35},
+      {scene:'black'},
+      {say:['','没人知道，这一夜之后，三个人的人生全被打断重写。'],dur:4.2}
+    ];
+    CUT.run(sc,c=>{MAP.drawBackdrop()},()=>this.launch(),{skippable:false,title:'序章 · 老仓库那一夜'});
+  },
+  /* 过完过场，直接推进序章任务（不进主页） */
+  launch(){
+    G.state='story';G.chapter=0;STORY.cur=0;
+    STORY.roamReturn=null;
+    SV.d.cur=0;SV.d.char='jiaxuan';SV.d.introSeen=true;SV.save();
+    ach('welcome');
+    // 直接用 BANNER 引出任务名，再进 M.canteen
+    BANNER.show('序章','老仓库那一夜','九年前的私酒劫案',()=>{
+      M.canteen(win=>{
+        SV.d.introSeen=true;SV.save();
+        STORY.done(win);
+      });
+    });
   }
 };
 
