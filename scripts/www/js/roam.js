@@ -29,12 +29,16 @@ const CONTACTS={
 };
 /* 随机派活任务池 */
 const JOBS=[
-  {type:'courier',n:'跑腿送货',r:60},
-  {type:'bounty',n:'街头悬赏',r:70},
-  {type:'photo',n:'拍照取证',r:55},
-  {type:'heist',n:'破锁私活',r:90},
-  {type:'race',n:'地下竞速',r:80},
-  {type:'chase',n:'甩掉尾巴',r:85}
+  {type:'courier',n:'跑腿送货',r:60,desc:'把包裹送到指定地点'},
+  {type:'bounty',n:'街头悬赏',r:70,desc:'放倒标记的目标人物'},
+  {type:'photo',n:'拍照取证',r:55,desc:'去标记点拍张照'},
+  {type:'heist',n:'破锁私活',r:90,desc:'撬开保险箱拿东西'},
+  {type:'race',n:'地下竞速',r:80,desc:'和别人飙一场'},
+  {type:'chase',n:'甩掉尾巴',r:85,desc:'摆脱追你的车'},
+  {type:'bounty',n:'教训混混',r:65,desc:'收拾一下那个惹事的'},
+  {type:'heist',n:'顺手牵羊',r:95,desc:'没人注意的时候撬一把'},
+  {type:'courier',n:'急件派送',r:75,desc:'限时送到，别磨蹭'},
+  {type:'chase',n:'金蝉脱壳',r:90,desc:'条子盯上你了，快跑'}
 ];
 /* ---------- 轻度解密：门锁 / 保险箱开锁（对准锁芯时机） ---------- */
 const LOCK={
@@ -165,8 +169,8 @@ const ROAM={
       const s=this.s; if(!s){MENU.show();return}
       // 过场结束：恢复漫游操作，UI 自上方/左侧平滑滑入
       G.state='roam';G.slow=1;G.mode=s._mode;
-      HUD.show({hp:true});HUD.hp(s.p.hp);
-      HUD.keys('漫游操作',[['A / D','移动 / 驾驶'],['C','切换驾驶视角'],['空格','跳跃 / 手刹'],['E','互动 / 抢车 / 下车 / 接活'],['F','揍人 (升星)'],['P','手机'],['Esc','菜单']]);
+      HUD.show({hp:true,money:SV.d.parts||0});HUD.hp(s.p.hp);
+      HUD.keys('漫游',[['A / D','移动'],['空格','跳跃'],['E','互动'],['F','揍人'],['P','手机'],['Esc','菜单']]);
       const hud=$('#hud'); if(hud){hud.classList.add('ui-enter');setTimeout(()=>hud.classList.remove('ui-enter'),900)}
       HUD.prompt('自由漫游 · <b>E</b> 互动 · <b>P</b> 手机 · <b>Esc</b> 菜单');
     });
@@ -187,8 +191,8 @@ const ROAM={
     G.state='roam';MENU.hide();HUD.hide();DLG.hideAll();
     G.modal=false;G.slow=1;G.onKey=null;
     AU.music('lobby',true,.45);
-    HUD.show({hp:true});
-    HUD.keys('漫游操作',[['A / D','移动 / 驾驶'],['C','切换驾驶视角'],['空格','跳跃 / 手刹'],['E','互动 / 抢车 / 下车 / 接活'],['F','揍人 (升星)'],['P','手机'],['Esc','菜单']]);
+    HUD.show({hp:true,money:SV.d.parts||0});
+    HUD.keys('漫游',[['A / D','移动'],['空格','跳跃'],['E','互动'],['F','揍人'],['P','手机'],['Esc','菜单']]);
     const Wd=this.world;
     const s={
       p:{x:clamp(px||Wd.w*.45,80,Wd.w-80),y:0,vy:0,face:1,ph:0,onG:true,jumps:0,state:'idle',hp:100,stumble:0},
@@ -197,7 +201,10 @@ const ROAM={
       wanted:0,evadeT:0,bustedT:0,starsFlash:0,hitCd:0,sirenCd:0,bustedFx:0,carHitCd:0,
       props:[],boostT:0,evtT:rand(18,30),evt:null,
       cops:[],roadblocks:[],tanks:[],rbT:5,hitFlash:0,painT:0,inside:null,
-      floats:[],view:0,job:null,jobOffer:null,jobT:rand(20,32),affT:0,koSeq:null,koT:0
+      floats:[],view:0,job:null,jobOffer:null,jobT:rand(20,32),affT:0,koSeq:null,koT:0,
+      time:SV.d.roamTime!=null?SV.d.roamTime:8,   // 游戏内小时 0-24
+      timeSpeed:1/30,                                // 每秒推进 1/30 小时（现实 30 秒=1 游戏小时）
+      weather:'clear'
     };
     s.p.hp=100;
     s.cam.x=clamp(s.p.x-W()*.4,0,Math.max(0,Wd.w-W()));
@@ -209,15 +216,16 @@ const ROAM={
       s.cars.push({x:cx,c:carCols[i%carCols.length],truck:i%4===2,angry:i%5===0,tilt:0,
         vx:0,hp:100,driver:i%3===0,screechCd:0});
     });
-    // 雨丝
+    // 雨丝（仅当天气为雨时填充）
     const rainN=Math.min(250,150+Math.floor((Wd.w-7600)/55));
-    for(let i=0;i<rainN;i++)s.rain.push({x:rand(0,Wd.w),y:rand(0,900),v:rand(700,1200),l:rand(9,20)});
+    if(s.weather==='rain'){for(let i=0;i<rainN;i++)s.rain.push({x:rand(0,Wd.w),y:rand(0,900),v:rand(700,1200),l:rand(9,20)})}
     // 建筑门面（学院区原有 + 新街区自动生成）
     s.blds=[
       {n:'范家轩的修车行',x:220,w:330,h:300,c:'#4aa3ff',sub:'NINE GARAGE',kind:'garage',enter:1},
       {n:'地下保险库',x:760,w:340,h:330,c:'#d8c478',sub:'VAULT',kind:'vault',enter:1},
       {n:'李春雷典当行',x:1300,w:330,h:300,c:'#7fe08a',sub:'PAWN SHOP',kind:'pawn',enter:1},
       {n:'老仓库',x:1860,w:400,h:360,c:'#a3121c',sub:'OLD WAREHOUSE',kind:'warehouse',enter:1},
+      {n:'地铁站·学院线',x:2240,w:340,h:300,c:'#3aa6a0',sub:'SUBWAY',kind:'subway',enter:1},
       {n:'警局分局',x:2480,w:380,h:400,c:'#ff4747',sub:'PRECINCT'},
       {n:'公寓楼',x:3000,w:330,h:420,c:'#8a94a6',sub:'APARTMENTS',kind:'apartment',enter:1}
     ];
@@ -227,21 +235,23 @@ const ROAM={
       ['地下酒吧',4390,330,300,'#9a6ad8','BAR','bar',1],
       ['24H便利店',4820,320,250,'#3aa6a0','MART','mart',1],
       ['拳击馆',5200,320,340,'#a3121c','FIGHT CLUB','gym',1],
-      ['货运仓库',5640,400,360,'#8a94a6','WAREHOUSE','warehouse',1],
-      ['修车厂',6120,360,300,'#c96a3a','GARAGE','garage',1],
-      ['集装箱堆场',6560,380,320,'#4a5a3a','CONTAINER'],
-      ['发电站',7020,420,400,'#c9b06a','POWER PLANT'],
+      ['地铁站·霓虹线',5550,340,300,'#3aa6a0','SUBWAY','subway',1],
+      ['货运仓库',5980,400,360,'#8a94a6','WAREHOUSE','warehouse',1],
+      ['修车厂',6460,360,300,'#c96a3a','GARAGE','garage',1],
+      ['集装箱堆场',6900,380,320,'#4a5a3a','CONTAINER'],
+      ['发电站',7360,420,400,'#c9b06a','POWER PLANT'],
       // —— 旧城区 ——
-      ['旧城公寓',7640,330,400,'#8a94a6','TENEMENTS','apartment',1],
-      ['福生当铺',8010,300,300,'#7fe08a','PAWN','pawn',1],
-      ['旧城教堂',8360,360,420,'#c9b06a','CHURCH','church',1],
-      ['午夜夜总会',8770,360,340,'#c58bff','NIGHTCLUB','club',1],
-      ['圣洛医院',9170,380,380,'#8fd0ff','HOSPITAL','hospital',1],
+      ['旧城公寓',7980,330,400,'#8a94a6','TENEMENTS','apartment',1],
+      ['福生当铺',8350,300,300,'#7fe08a','PAWN','pawn',1],
+      ['地铁站·旧城线',8700,340,300,'#3aa6a0','SUBWAY','subway',1],
+      ['旧城教堂',9060,360,420,'#c9b06a','CHURCH','church',1],
+      ['午夜夜总会',9470,360,340,'#c58bff','NIGHTCLUB','club',1],
+      ['圣洛医院',9870,380,380,'#8fd0ff','HOSPITAL','hospital',1],
       // —— 山麓区 ——
-      ['山道入口',9680,340,300,'#4a5a3a','HILL ROAD'],
-      ['山顶别墅',10070,380,420,'#d8c478','VILLA','apartment',1],
-      ['观景台',10520,300,260,'#ff8a5c','LOOKOUT'],
-      ['山顶电台',10880,320,380,'#a3121c','RADIO TOWER','garage',1]
+      ['山道入口',10380,340,300,'#4a5a3a','HILL ROAD'],
+      ['山顶别墅',10770,380,420,'#d8c478','VILLA','apartment',1],
+      ['观景台',11220,300,260,'#ff8a5c','LOOKOUT'],
+      ['山顶电台',11580,320,380,'#a3121c','RADIO TOWER','garage',1]
     ])s.blds.push({n,x,w,h,c,sub,kind:kind||null,enter:enter||0});
     // 环境互动物：垃圾桶 / 长椅 / 自动售货机 / 路灯 / 报摊 / 热狗车 / 涂鸦墙 / ATM / 停车表 / 购物车 / 流浪狗 / 街头艺人 / 棋桌 / 邮筒 / 路锥 / 轮胎 / 托盘
     const propXs=[180,420,700,1100,1280,1560,1780,2080,2280,2560,2860,3120,3380];
@@ -266,6 +276,7 @@ const ROAM={
       {x:1600,ic:'⚑',n:'篮球场看台',c:'#7fe08a',fn:()=>DLG.say(SV.d.char,'场上那帮人还在打球，谁也没打算回家。',{dur:2000})},
       {x:2450,ic:'🏃',n:'屋顶跑酷',c:'#ffb347',fn:()=>{G.mode=null;PARKOUR.start({obj:'屋顶竞速 · 甩开身后的追兵'},r=>ROAM.start(2380))}},
       {x:1765,ic:'🔫',n:'武器店',c:'#ff8a5c',fn:()=>this.shopPanel()},
+      {x:1700,ic:'🎯',n:'靶场',c:'#7fd0ff',fn:()=>this.enterRange()},
       {x:2200,ic:'🪦',n:'老仓库后冢',c:'#80796d',fn:()=>DLG.say(SV.d.char,'（那块碑上刻着「杨嘉凯」。）',{dur:2600})},
       // —— 霓虹街 ——
       {x:3440,ic:'🔫',n:'霓虹军火铺',c:'#ff8a5c',fn:()=>this.shopPanel()},
@@ -290,7 +301,7 @@ const ROAM={
       {x:8335,ic:'💰',n:'当铺估价',c:'#7fe08a',fn:()=>{
         if((s._pawnT||0)>0){DLG.say(SV.d.char,'掌柜的摆摆手：「刚收完货，晚点再来。」',{dur:2000});return}
         s._pawnT=30;const r=20+irand(0,30);addParts(r);SV.save();
-        DLG.say(SV.d.char,'卖掉几件旧货，换到 '+r+' 零件。',{dur:2200});AU.ok&&AU.ok();
+        DLG.say(SV.d.char,'卖掉几件旧货，换到 $'+r+'。',{dur:2200});AU.ok&&AU.ok();
       }},
       {x:8745,ic:'⛪',n:'教堂忏悔',c:'#c9b06a',fn:()=>{
         SV.d.friend=Math.min(100,(SV.d.friend||0)+2);SV.save();
@@ -301,7 +312,7 @@ const ROAM={
         DLG.say(SV.d.char,'低音炮震得胸口发麻，但步子轻快了不少。',{dur:2400});AU.uiSelect&&AU.uiSelect();
       }},
       {x:9610,ic:'🚑',n:'医院急救',c:'#8fd0ff',fn:()=>{
-        if((SV.d.parts||0)<12){DLG.say('沈观澄','挂号费 12 零件，先交钱。',{name:'沈观澄',dur:2200});return}
+        if((SV.d.parts||0)<12){DLG.say('沈观澄','挂号费 $12，先交钱。',{name:'沈观澄',dur:2200});return}
         SV.d.parts-=12;s.wanted=0;s.evadeT=0;s.policeCars=[];s.cops=[];s.boostT=8;SV.save();
         DLG.say('沈观澄','伤口处理好了，通缉也帮你压下去了。别再来了。',{name:'沈观澄',dur:2600});AU.ok&&AU.ok();
       }},
@@ -322,6 +333,24 @@ const ROAM={
         n:isG?'条子':isT?'地头蛇':names[i%7],t:isG?'巡查':isT?'老师':'学生',
         moving:false,face:Math.random()<.5?1:-1,ph:rand(0,9),seed:i*1.7,dodgeT:0,dodgeDir:1,talkT:rand(0,14)});
     }
+    // 新增 12 位街区 NPC：5 位指定姓名，其余沿用现有路人身份与对白池
+    const extraNpcs=[
+      {id:'npc_huangxinyi',n:'黄心怡',x:520,c:'#ff7fb1',t:'学生'},
+      {id:'npc_wangyuhan',n:'王雨涵',x:1510,c:'#c58bff',t:'学生'},
+      {id:'npc_tangwenbo',n:'汤文博',x:4020,c:'#ffb347',t:'老师'},
+      {id:'npc_zhaoshujie',n:'赵书杰',x:6180,c:'#5fb3ff',t:'学生'},
+      {id:'npc_zhumimi',n:'朱咪咪',x:8820,c:'#ff7fb1',t:'学生'},
+      {id:'npc_extra_1',n:'路人',x:2900,c:'#8a94a6',t:'学生'},
+      {id:'npc_extra_2',n:'马仔',x:3480,c:'#ff6a5c',t:'老师'},
+      {id:'npc_extra_3',n:'醉鬼',x:4430,c:'#c58bff',t:'学生'},
+      {id:'npc_extra_4',n:'摊贩',x:4860,c:'#ffb347',t:'学生'},
+      {id:'npc_extra_5',n:'扒手',x:7330,c:'#7fe08a',t:'老师'},
+      {id:'npc_extra_6',n:'夜店客',x:9230,c:'#c58bff',t:'学生'},
+      {id:'npc_extra_7',n:'搬运工',x:10800,c:'#8a94a6',t:'老师'}
+    ];
+    extraNpcs.forEach((d,i)=>s.npcs.push({id:d.id,x:d.x,y:0,r:11,tx:d.x,wt:rand(1,4),c:d.c,n:d.n,t:d.t,
+      named:i<5,homeX:d.x,homeRange:i<5?120:180,moving:false,face:i%2?1:-1,ph:rand(0,9),seed:40+i*1.9,
+      dodgeT:0,dodgeDir:1,talkT:rand(0,14),chCd:rand(2,7)}));
     s.distIdx=0;s.distT=0;
     this._near=null;this._inNear=null;
     this.refreshMeet(s);
@@ -344,7 +373,7 @@ const ROAM={
           G.mode=null;ROAM.s=null;MENU.show();
         }
         if(c==='KeyP')PHONE.toggle();
-        if(c==='KeyC'){s.view=(s.view+1)%4;AU.uiSelect();
+        if(c==='KeyC'){s.view=(s.view+1)%4;s.cineManualT=6;AU.uiSelect();
           s.floats.push({x:s.p.x,y:-150,t:['标准视角','近身视角','广角视角','低机位'][s.view],life:.8,c:'#8fd0ff'})}
         if(c==='KeyE'){if(s.driving)this.exitCar(s);else if(s.inside)this.interiorInteract(s);else this.interact(s)}
         if(c==='KeyF'&&!s.driving&&!s.inside)this.punch(s);
@@ -356,7 +385,7 @@ const ROAM={
   resume(s){
     G.state='roam';G.slow=1;G.modal=false;MENU.hide();DLG.hideAll();
     s.fade=Math.max(s.fade||0,.7);s.wipe='iris';
-    HUD.show({hp:true});HUD.hp(s.p.hp);
+    HUD.show({hp:true,money:SV.d.parts||0});HUD.hp(s.p.hp);
     G.mode=s._mode||{s,update:dt=>this.upd(s,dt),draw:()=>this.draw(s),onKey:c=>{}};
   },
   /* 在漫游地标直接继续当前章节，保留街区与世界状态 */
@@ -431,6 +460,8 @@ const ROAM={
         n.ko=true;n.koT=6;n.face=p.face;
         AU.punch&&AU.punch();G.setShake(5);
         for(let i=0;i<10;i++)s.dust.push({x:n.x,y:n.y-20,vx:rand(-120,120),vy:rand(-120,20),life:.5,c:'#c03028',sz:rand(2,4)});
+        // 细节：倒地留一滩血迹
+        s.decals=s.decals||[];s.decals.push({x:n.x,y:n.y,life:30,c:'rgba(140,20,20,.55)',sz:14});if(s.decals.length>80)s.decals.shift();
         const isG=n.t==='巡查';
         s.wanted=Math.min(5,s.wanted+(isG?2:1));
         s.starsFlash=.6;s.evadeT=0;
@@ -448,6 +479,8 @@ const ROAM={
     p.y=0;p.vy=0;p.onG=true;p.jumps=0;p.x=car.x;p.state='drive';
     AU.door&&AU.door();AU.carStart&&AU.carStart();G.setShake(3);
     s.floats=s.floats||[];
+    s._carjacks=(s._carjacks||0)+1;
+    if(s._carjacks>=10)ach('carjack');
     // GTA 经典：车主被拽下车，慌张逃走
     if(car.driver){
       car.driver=false;
@@ -458,13 +491,18 @@ const ROAM={
     }else{
       s.floats.push({x:car.x,y:-140,t:'抢车!',life:1,c:'#ffd24d'});
     }
-    HUD.prompt('已上车 · <b>A / D</b> 行驶 · <b>空格</b> 手刹 · <b>E</b> 下车');
+    // 细节：偷车触发汽车报警（短促双音）
+    AU.beep(880,.12,'square',.18);setTimeout(()=>AU.beep(660,.12,'square',.18),140);
+    car.alarmT=8;
+    HUD.prompt('已上车 · <b>A / D</b> 行驶 · <b>空格</b> 手刹 · <b>H</b> 鸣笛 · <b>E</b> 下车');
+    HUD.keys('驾驶',[['A / D','行驶'],['空格','手刹'],['H','鸣笛'],['E','下车']]);
   },
   exitCar(s){
     const car=s.driving;if(!car)return;
     const fast=Math.abs(car.vx)>250;
     s.driving=null;
     s.fade=Math.max(s.fade,.18);s.wipe='fade';
+    HUD.keys('漫游',[['A / D','移动'],['空格','跳跃'],['E','互动'],['F','揍人'],['P','手机'],['Esc','菜单']]);
     const p=s.p;
     p.x=clamp(car.x+30,60,this.world.w-60);p.face=1;p.y=0;p.vy=0;p.onG=true;p.state='idle';
     car.vx*=.15;
@@ -490,8 +528,14 @@ const ROAM={
       if(Math.abs(car.vx)<6)car.vx=0;
     }
     car.vx=clamp(car.vx,-maxV*.5,maxV);
+    if(Math.abs(car.vx)>500&&!s._spAch){s._spAch=true;ach('speed')}
     car.x=clamp(car.x+car.vx*dt,80,this.world.w-80);
     car.tilt=clamp(car.vx/5200,-.05,.05);
+    // 细节：按 H 鸣笛，附近平民受惊
+    if(IN.keys.KeyH&&(s.hornT||0)<=.3){s.hornT=1;AU.beep(380,.18,'square',.22);
+      for(const n of s.npcs){if(!n.ko&&!n.flee&&Math.abs(n.x-car.x)<200){n.flee=true;n.fleeT=rand(2,3.5);n.face=car.x<n.x?1:-1}}
+    }
+    if(s.hornT>0)s.hornT-=dt;
     // 玩家跟随车辆
     p.x=car.x;p.y=0;p.vy=0;p.onG=true;p.state='drive';p.ph+=dt;
     if(inx)p.face=inx>0?1:-1;else if(car.vx)p.face=car.vx>0?1:-1;
@@ -539,7 +583,7 @@ const ROAM={
           const gain=(pr.type==='trash'?5:3);
           addParts(gain);
           for(let i=0;i<12;i++)s.dust.push({x:pr.x,y:-20,vx:Math.sign(car.vx)*rand(60,200),vy:rand(-180,-10),life:.5,c:['#8a7a5a','#ffd77a','#6a6a5a'][irand(0,2)],sz:rand(2,4)});
-          s.floats.push({x:pr.x,y:-120,t:'+'+gain+' 零件',life:.9,c:'#ffd24d'});
+          s.floats.push({x:pr.x,y:-120,t:'+$'+gain,life:.9,c:'#ffd24d'});
           AU.noise&&AU.noise(.16,.16,300);G.setShake(5);
           car.vx*=.85;
         }
@@ -595,11 +639,10 @@ const ROAM={
           s.driving.vx*=.35;G.setShake(10);s.hitCd=1.1;
           s.floats.push({x:p.x,y:-150,t:'被警车撞到!',life:1,c:'#4aa3ff'});
           AU.punch&&AU.punch();
-          if(s.driving.hp!=null){s.driving.hp-=22;
-            if(s.driving.hp<=0){ // 车报废，被拖下车
-              const car=s.driving;car.hp=1;
-              this.exitCar(s);s.bustedT=1.8;s.bustedFx=1.2;this.bustedPenalty(s);
-            }}
+          if(s.driving.hp!=null){
+            if(typeof VEHICLES!=='undefined')VEHICLES.damage(s,s.driving,22,'警车撞击');else s.driving.hp-=22;
+            if(s.driving.hp<=0){this.exitCar(s);HUD.prompt('车辆报废 · 已被迫下车')}
+          }
         }else{
           // 徒步：直接被按倒
           s.bustedT=1.8;s.bustedFx=1.2;this.bustedPenalty(s);
@@ -645,14 +688,11 @@ const ROAM={
         rb.t+=dt;
         if(!rb.hit&&Math.abs(rb.x-p.x)<74&&Math.abs(s.driving.vx)>150){
           rb.hit=true;s.driving.vx*=.30;
-          if(s.driving.hp==null)s.driving.hp=100;
-          s.driving.hp-=28;
+          if(s.driving.hp==null)s.driving.hp=s.driving.mhp||100;
+          if(typeof VEHICLES!=='undefined')VEHICLES.damage(s,s.driving,28,'撞上路障');else s.driving.hp-=28;
           G.setShake(12);AU.noise&&AU.noise(.3,.22,150);
           s.floats.push({x:p.x,y:-150,t:'撞上路障!',life:1,c:'#ff4747'});
-          if(s.driving.hp<=0){
-            const car=s.driving;car.hp=1;
-            this.exitCar(s);s.bustedT=1.8;s.bustedFx=1.2;this.bustedPenalty(s);return;
-          }
+          if(s.driving.hp<=0){this.exitCar(s);HUD.prompt('车辆报废 · 已被迫下车');return}
         }
       }
       s.roadblocks=s.roadblocks.filter(rb=>Math.abs(rb.x-p.x)<2200);
@@ -739,7 +779,7 @@ const ROAM={
     const fine=Math.min(SV.d.parts||0,15+s.wanted*8);
     addParts(-fine);
     s.floats=s.floats||[];
-    s.floats.push({x:p.x,y:-140,t:'被抓! -'+fine+' 零件',life:1.8,c:'#ff4747'});
+    s.floats.push({x:p.x,y:-140,t:'被抓! -$'+fine,life:1.8,c:'#ff4747'});
     s.wanted=0;s.evadeT=0;s.starsFlash=.5;
     s.policeCars=[];s.cops=[];s.roadblocks=[];s.hitFlash=0;s.painT=0;
     this.startKO(s,'busted');
@@ -769,7 +809,8 @@ const ROAM={
       }
     }
     if(!s.driving){
-      for(const car of s.cars){
+      if(typeof VEHICLES!=='undefined'){if(VEHICLES.use(s))return}
+      else for(const car of s.cars){
         if(Math.abs(s.p.x-car.x)<64){this.stealCar(s,car);return}
       }
     }
@@ -788,15 +829,15 @@ const ROAM={
         addParts(gain);
         AU.noise&&AU.noise(.18,.12,200);G.setShake(4);
         for(let i=0;i<10;i++)s.dust.push({x:pr.x,y:-10,vx:rand(-140,140),vy:rand(-160,20),life:.5,c:['#8a7a5a','#6a6a5a','#c9b06a'][irand(0,2)],sz:rand(2,4)});
-        s.floats.push({x:pr.x,y:-110,t:'+'+gain+' 零件',life:1,c:'#ffd24d'});
+        s.floats.push({x:pr.x,y:-110,t:'+$'+gain,life:1,c:'#ffd24d'});
       }else if(pr.type==='bench'){
         pr.sat=true;
         const gain=8;
         addParts(gain);
-        s.floats.push({x:pr.x,y:-110,t:'坐下歇脚 +'+gain+' 零件',life:1.2,c:'#7fe08a'});
+        s.floats.push({x:pr.x,y:-110,t:'坐下歇脚 +$'+gain,life:1.2,c:'#7fe08a'});
         AU.ui&&AU.ui();
       }else if(pr.type==='vendor'){
-        if((SV.d.parts||0)<5){AU.empty&&AU.empty();s.floats.push({x:pr.x,y:-110,t:'零件不足 (需5)',life:1,c:'#ff4747'});return}
+        if((SV.d.parts||0)<5){AU.empty&&AU.empty();s.floats.push({x:pr.x,y:-110,t:'钱不够 (需5)',life:1,c:'#ff4747'});return}
         SV.d.parts-=5;s.boostT=8;SV.save();
         AU.uiSelect&&AU.uiSelect();
         s.floats.push({x:pr.x,y:-110,t:'能量饮料! 冲刺强化 8s',life:1.4,c:'#8fd0ff'});
@@ -805,18 +846,18 @@ const ROAM={
         addParts(3);
         AU.noise&&AU.noise(.14,.18,1200);G.setShake(5);
         for(let i=0;i<16;i++)s.dust.push({x:pr.x,y:-70,vx:rand(-200,200),vy:rand(-220,40),life:.6,c:i%2?'#ffd77a':'#c9b06a',sz:rand(2,4)});
-        s.floats.push({x:pr.x,y:-110,t:'路灯碎了 +3 零件',life:1,c:'#ffd77a'});
+        s.floats.push({x:pr.x,y:-110,t:'路灯碎了 +$3',life:1,c:'#ffd77a'});
       }else if(pr.type==='hydrant'){
         pr.broken=true;
         const gain=4;addParts(gain);
         AU.noise&&AU.noise(.2,.3,180);G.setShake(4);
         for(let i=0;i<22;i++)s.dust.push({x:pr.x,y:-20,vx:rand(-180,180),vy:rand(-260,-40),life:.8,c:'#8fd0ff',sz:rand(2,4)});
-        s.floats.push({x:pr.x,y:-110,t:'消防栓爆了 +'+gain+' 零件',life:1,c:'#8fd0ff'});
+        s.floats.push({x:pr.x,y:-110,t:'消防栓爆了 +$'+gain,life:1,c:'#8fd0ff'});
       }else if(pr.type==='box'){
         pr.broken=true;pr.cd=10;
         const gain=8+irand(0,14);addParts(gain);
         AU.noise&&AU.noise(.16,.14,260);G.setShake(3);
-        s.floats.push({x:pr.x,y:-110,t:'翻出 '+gain+' 零件',life:1,c:'#ffd24d'});
+        s.floats.push({x:pr.x,y:-110,t:'翻出 $'+gain,life:1,c:'#ffd24d'});
       }else if(pr.type==='booth'){
         pr.cd=40;
         s.wanted=0;s.evadeT=0;s.policeCars=[];s.cops=[];s.roadblocks=[];
@@ -860,7 +901,7 @@ const ROAM={
         s.floats.push({x:pr.x,y:-110,t:'翻邮筒 +'+gain,life:1,c:'#ffd24d'});
       }else if(pr.type==='cone'||pr.type==='tire'||pr.type==='pallet'){
         pr.broken=true;const gain=1+irand(0,3);addParts(gain);AU.noise&&AU.noise(.1,.1,180);
-        s.floats.push({x:pr.x,y:-110,t:'+'+gain+' 零件',life:.9,c:'#ffd24d'});
+        s.floats.push({x:pr.x,y:-110,t:'+$'+gain,life:.9,c:'#ffd24d'});
       }
       return;
     }
@@ -891,6 +932,40 @@ const ROAM={
       if(m.gone){DLG.say(SV.d.char,'（座位上没有人。他来不了了。）',{dur:2400});return}
       const awkward=SV.d.ending==='B';
       const good=SV.d.ending==='C';
+      const act=m.activity||'drink';
+      // 按活动类型生成剧本
+      const scrByAct={
+        drink:[
+          {say:[m.id,'来了？这轮威士忌我请，别跟我客气。']},
+          {say:[SV.d.char,'行。这顿算你的。']},
+          {say:[m.id,'喝完要不要再搞一票大的？']}
+        ],
+        drive:[
+          {say:[m.id,'车停门口了，你开还是我开？']},
+          {say:[SV.d.char,'我开。你那车技，保险都不够赔。']},
+          {say:[m.id,'少废话，上车！']}
+        ],
+        debt:[
+          {say:[m.id,'欠债的人在哪？']},
+          {say:[SV.d.char,'后街典当行。硬骨头，不好啃。']},
+          {say:[m.id,'硬骨头？正好我牙痒。走！']}
+        ],
+        fight:[
+          {say:[m.id,'谁动你了？带了几个？']},
+          {say:[SV.d.char,'三四个，巷口堵我。']},
+          {say:[m.id,'三四个？不够热身。跟我来。']}
+        ],
+        race:[
+          {say:[m.id,'三圈定输赢，输的请喝酒。']},
+          {say:[SV.d.char,'一言为定。别到时候哭。']},
+          {say:[m.id,'发车！']}
+        ],
+        club:[
+          {say:[m.id,'今晚不醉不归！']},
+          {say:[SV.d.char,'行，但你别又喝到桌底下去。']},
+          {say:[m.id,'哈！今晚谁先趴下谁孙子！']}
+        ]
+      };
       const scr=good?[
         {say:[m.id,'来了？这轮威士忌我请，别跟我客气。']},
         {say:[SV.d.char,'行。这顿算你的。']},
@@ -900,14 +975,27 @@ const ROAM={
         {say:[SV.d.char,'……嗯。']},
         {say:[m.id,'（气氛尴尬得能拧出水。）'],name:''},
         {say:[SV.d.char,'（或许我们不该见面。）'],name:''}
-      ]:[
-        {say:[m.id,'最近还好吗？']},
-        {say:[SV.d.char,'老样子。']}
-      ];
+      ]:(scrByAct[act]||scrByAct.drink);
       if(awkward){SV.d.friend=Math.max(0,SV.d.friend-5);SV.save()}
-      if(good){SV.d.friend=Math.min(100,SV.d.friend+5);SV.save()}
+      else{
+        const gain={drink:4,drive:6,debt:8,fight:7,race:5,club:3}[act]||4;
+        SV.d.friend=Math.min(100,SV.d.friend+gain);SV.save();
+      }
+      m.gone=true;
       G.mode=null;
-      CUT.run(scr,c=>{this.draw(s);ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(0,0,W(),H())},()=>this.start(s.p.x));
+      CUT.run(scr,c=>{this.draw(s);ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(0,0,W(),H())},()=>{
+        // 关系增强：好感度越高，好友越可能回礼/给好处
+        const fr=SV.d.friend||0;
+        if(!awkward&&fr>=30){
+          if(fr>=80){const bonus=80+((Math.random()*120)|0);addParts(bonus);
+            s.floats.push({x:s.p.x,y:-130,t:CH[m.id].name+'塞给你 $'+bonus,life:1.6,c:'#ffd98a'})}
+          else if(fr>=60&&Math.random()<.5){const bonus=30+((Math.random()*50)|0);addParts(bonus);
+            s.floats.push({x:s.p.x,y:-130,t:CH[m.id].name+'给了你 $'+bonus,life:1.6,c:'#ffd98a'})}
+          else{s.boostT=Math.max(s.boostT,12);
+            s.floats.push({x:s.p.x,y:-130,t:CH[m.id].name+'拍了拍你肩膀',life:1.4,c:'#7fe08a'})}
+        }
+        this.start(s.p.x);
+      });
     }
   },
   /* ---------- 随机派活 / 任务系统 ---------- */
@@ -917,7 +1005,7 @@ const ROAM={
     const def=JOBS[irand(0,JOBS.length-1)];
     const x=clamp(s.p.x+(Math.random()<.5?-1:1)*rand(480,900),160,this.world.w-160);
     s.jobOffer={def,x,t:45};
-    HUD.prompt('⚑ 有人给你派了活：<b>'+def.n+'</b> · 去标记点按 E 接活');
+    HUD.prompt('⚑ 新活：<b>'+def.n+'</b> · '+def.desc+'（报酬 '+def.r+'）· 去标记点按 E 接活');
     AU.alert&&AU.alert();
     s.floats.push({x:s.p.x,y:-165,t:'新活：'+def.n,life:2,c:'#ffd24d'});
   },
@@ -954,7 +1042,7 @@ const ROAM={
     s.floats=s.floats||[];
     if(win){
       const r=job.def.r;addParts(r);SV.save();AU.ok&&AU.ok();
-      s.floats.push({x:s.p.x,y:-170,t:'任务完成 +'+r+' 零件',life:2.2,c:'#7fe08a'});
+      s.floats.push({x:s.p.x,y:-170,t:'任务完成 +$'+r,life:2.2,c:'#7fe08a'});
       s.wanted=Math.max(0,s.wanted-1);
     }else{
       s.floats.push({x:s.p.x,y:-170,t:'任务失败',life:2,c:'#ff4747'});AU.fail&&AU.fail();
@@ -976,8 +1064,8 @@ const ROAM={
     s.koSeq=null;s.koT=0;s.inside=null;s.painT=0;s.hitFlash=0;
     G.slow=1;G.state='roam';
     if(!G.mode&&s._mode)G.mode=s._mode;
-    HUD.show({hp:true});
-    HUD.keys('漫游操作',[['A / D','移动 / 驾驶'],['C','切换驾驶视角'],['空格','跳跃 / 手刹'],['E','互动 / 抢车 / 下车 / 接活'],['F','揍人 (升星)'],['P','手机'],['Esc','菜单']]);
+    HUD.show({hp:true,money:SV.d.parts||0});
+    HUD.keys('漫游',[['A / D','移动'],['空格','跳跃'],['E','互动'],['F','揍人'],['P','手机'],['Esc','菜单']]);
     HUD.prompt(type==='busted'?'你在警局门口醒了过来':'你在医院门口醒了过来');
     setTimeout(()=>HUD.clearPrompt(),2600);
   },
@@ -992,6 +1080,11 @@ const ROAM={
   },
   upd(s,dt){
     s.t+=dt;if(s.fade>0)s.fade-=dt*1.4;
+    // 昼夜时间推进
+    s.time=(s.time+dt*s.timeSpeed)%24;
+    SV.d.roamTime=s.time;
+    HUD.clock(s.time);
+    HUD.money(SV.d.parts||0);
     // 死亡 / 被捕演出：冻结世界，结束后在医院或警局门口醒来
     if(s.koSeq){
       s.koT+=dt;
@@ -1043,8 +1136,10 @@ const ROAM={
       if(p.y>=0){p.y=0;p.vy=0;p.onG=true;p.jumps=0}
       if(wasAir&&p.onG){
         // 落地冲击：按下落速度给镜头震动，重落更砸
-        if(fallV>520)G.setShake(Math.min(7,fallV/150));
-        for(let i=0;i<8;i++)s.dust.push({x:p.x,y:p.y,vx:rand(-120,120),vy:rand(-40,20),life:.32,c:'#b9c2b0',sz:rand(2,4)});
+        if(fallV>520){G.setShake(Math.min(7,fallV/150));AU.thump&&AU.thump(90,70,.1,.3)}
+        // 细节：雨天落地溅起水花
+        const wet=s.rain.length>0;
+        for(let i=0;i<8;i++)s.dust.push({x:p.x,y:p.y,vx:rand(-120,120),vy:wet?-rand(50,110):rand(-40,20),life:wet?.4:.32,c:wet?'#a8d4e8':'#b9c2b0',sz:wet?2.6:rand(2,4)});
         // 跳跃落地有几率摔倒
         if(Math.abs(ax.x)>0&&Math.random()<.07){p.stumble=.65;
           s.floats.push({x:p.x,y:-150,t:'摔了一跤!',life:1,c:'#ff8a5c'});G.setShake(4);AU.hit&&AU.hit()}
@@ -1054,6 +1149,8 @@ const ROAM={
       if(p.onG&&Math.abs(ax.x)>.1&&Math.random()<.3){
         const wet=s.rain.length>0;
         s.dust.push({x:p.x-p.face*8,y:p.y,vx:-p.face*rand(20,70),vy:wet?-rand(40,90):-rand(10,40),life:wet?.4:.3,c:wet?'#a8d4e8':'#9fae94',sz:wet?2.4:2});
+        // 细节：雨天留脚印水花，晴天留轻尘
+        if(wet){s.decals=s.decals||[];s.decals.push({x:p.x,y:p.y,life:6,c:'rgba(120,150,170,.5)',sz:6});if(s.decals.length>60)s.decals.shift()}
       }
     }
     // NPC 行走
@@ -1070,6 +1167,11 @@ const ROAM={
       }
       const dx=p.x-n.x,ad=Math.abs(dx);
       const isG=n.t==='巡查';
+      // 细节：玩家快速冲向平民时，平民惊慌后退（非通缉）
+      if(!isG&&s.wanted===0&&ad<90&&Math.abs(ax.x)>.6&&!n.flee){
+        n.flee=true;n.fleeT=rand(2,4);n.face=dx>0?-1:1;
+        s.floats=s.floats||[];s.floats.push({x:n.x,y:-110,t:'卧槽！',life:1.1,c:'#ff9d6c'});
+      }
       // 通缉状态下巡查追捕玩家（驾驶时由警车接管）
       if(isG&&s.wanted>0&&s.bustedT<=0&&!s.driving){
         n.face=dx>0?1:-1;n.moving=true;n.ph+=dt*1.4;
@@ -1086,7 +1188,9 @@ const ROAM={
         else{
           n.flee=false;
           n.wt-=dt;
-          if(n.wt<=0){n.wt=rand(2.5,6);n.tx=clamp(n.x+rand(-260,260),120,this.world.w-120)}
+          if(n.wt<=0){n.wt=rand(2.5,6);
+            const anchor=n.homeX==null?n.x:n.homeX,range=n.homeRange||260;
+            n.tx=clamp(anchor+rand(-range,range),120,this.world.w-120)}
           if(n.tx&&Math.abs(n.x-n.tx)>14){
             const d=Math.sign(n.tx-n.x);n.x+=d*72*dt;n.face=d;n.moving=true;n.ph+=dt*1.1;
           }else{n.moving=false;n.ph+=dt*.4}
@@ -1115,7 +1219,8 @@ const ROAM={
       s.evadeSeen=anyGuardSee;
       if(anyGuardSee)s.evadeT=0;else s.evadeT+=dt;
       if(s.evadeT>=8){s.wanted--;s.evadeT=0;s.starsFlash=.4;
-        s.floats=s.floats||[];s.floats.push({x:p.x,y:-130,t:'甩掉了!',life:1,c:'#7fe08a'})}
+        s.floats=s.floats||[];s.floats.push({x:p.x,y:-130,t:'甩掉了!',life:1,c:'#7fe08a'});
+        ach('defense')}
     }else s.evadeSeen=false;
     if(s.starsFlash>0)s.starsFlash-=dt;
     if(s.bustedT>0)s.bustedT-=dt;
@@ -1124,6 +1229,8 @@ const ROAM={
     if(s.floats){for(const f of s.floats){f.y-=40*dt;f.life-=dt}s.floats=s.floats.filter(f=>f.life>0)}
     for(const d of s.dust){d.x+=d.vx*dt;d.y+=d.vy*dt;d.vy+=220*dt;d.life-=dt}
     s.dust=s.dust.filter(d=>d.life>0);
+    // 地面贴纸（脚印/血迹）缓慢淡出
+    if(s.decals){for(const d of s.decals)d.life-=dt;s.decals=s.decals.filter(d=>d.life>0)}
     // 随机事件
     if(s.evt){
       const e=s.evt;e.t-=dt;
@@ -1131,11 +1238,11 @@ const ROAM={
         const tx=e.stage===0?e.pickup:e.drop;
         if(Math.abs(p.x-tx)<46){
           if(e.stage===0){e.stage=1;s.floats.push({x:p.x,y:-120,t:'已取件! 送往目标',life:1.2,c:'#8fd0ff'});AU.ok&&AU.ok()}
-          else{const r=40+((e.t*2)|0);addParts(r);s.floats.push({x:p.x,y:-120,t:'送货完成 +'+r+' 零件',life:1.6,c:'#7fe08a'});s.evt=null;s.evtT=rand(22,40);AU.ok&&AU.ok()}
+          else{const r=40+((e.t*2)|0);addParts(r);s.floats.push({x:p.x,y:-120,t:'送货完成 +$'+r,life:1.6,c:'#7fe08a'});s.evt=null;s.evtT=rand(22,40);AU.ok&&AU.ok()}
         }
       }else if(e.type==='thief'){
         e.x+=e.dir*260*dt;e.x=clamp(e.x,40,this.world.w-40);
-        if(Math.abs(p.x-e.x)<44){const r=35+((e.t*2)|0);addParts(r);s.floats.push({x:p.x,y:-120,t:'抓住小偷! +'+r+' 零件',life:1.6,c:'#7fe08a'});s.evt=null;s.evtT=rand(22,40);AU.ok&&AU.ok()}
+        if(Math.abs(p.x-e.x)<44){const r=35+((e.t*2)|0);addParts(r);s.floats.push({x:p.x,y:-120,t:'抓住小偷! +$'+r,life:1.6,c:'#7fe08a'});s.evt=null;s.evtT=rand(22,40);AU.ok&&AU.ok()}
       }
       if(e.t<=0&&s.evt){s.floats.push({x:p.x,y:-120,t:e.type==='delivery'?'送货超时':'小偷跑了',life:1.2,c:'#ff4747'});s.evt=null;s.evtT=rand(22,40)}
     }else{
@@ -1180,8 +1287,8 @@ const ROAM={
       if(!t.horn&&Math.abs(t.x-s.p.x)<220){t.horn=true;AU.horn&&AU.horn()}
     }
     s.traffic=s.traffic.filter(t=>t.x>s.cam.x-500&&t.x<s.cam.x+W()+500);
-    // 雨丝
-    for(const r of s.rain){
+    // 雨丝（仅雨天）
+    if(s.weather==='rain')for(const r of s.rain){
       r.y+=r.v*dt;r.x-=r.v*.18*dt;
       if(r.y>H()){r.y=-20;r.x=s.p.x+rand(-W(),W())}
     }
@@ -1192,6 +1299,7 @@ const ROAM={
     // 镜头（驾驶时更远、更快、前瞻）
     const look=s.driving?clamp(s.driving.vx*.32,-W()*.3,W()*.3):s.p.face*W()*.055;
     s.cam.x=lerp(s.cam.x,clamp(p.x-W()*.42+look,0,Math.max(0,this.world.w-W())),s.driving?.16:.1);
+    CINE.driveRoam(s,dt);
     // 提示
     let near=null;
     if(s.driving){near='下车'}
@@ -1202,9 +1310,9 @@ const ROAM={
       if(!near&&s.jobOffer&&Math.abs(p.x-s.jobOffer.x)<86)near='接活：'+s.jobOffer.def.n;
       if(!near&&s.job&&s.job.type==='photo'&&Math.abs(p.x-s.job.target)<60)near='拍照';
       if(!near)for(const pr of s.props){if(Math.abs(p.x-pr.x)<56&&pr.cd<=0&&!pr.broken){
-        near={trash:'翻垃圾桶',bench:'坐长椅',vendor:'买饮料 (5零件)',lamp:'砸路灯',hydrant:'砸消防栓',box:'翻木箱',booth:'打公用电话',
-          news:'买报纸',hotdog:'买热狗 (4零件)',graffiti:'涂鸦',atm:'ATM 取现',meter:'砸停车表',cart:'推购物车',
-          dog:'摸狗',busker:'打赏艺人 (5零件)',chess:'下棋',mail:'翻邮筒',cone:'踢路锥',tire:'踢轮胎',pallet:'翻托盘'}[pr.type];break}}
+        near={trash:'翻垃圾桶',bench:'坐长椅',vendor:'买饮料 ($5)',lamp:'砸路灯',hydrant:'砸消防栓',box:'翻木箱',booth:'打公用电话',
+          news:'买报纸',hotdog:'买热狗 ($4)',graffiti:'涂鸦',atm:'ATM 取现',meter:'砸停车表',cart:'推购物车',
+          dog:'摸狗',busker:'打赏艺人 ($5)',chess:'下棋',mail:'翻邮筒',cone:'踢路锥',tire:'踢轮胎',pallet:'翻托盘'}[pr.type];break}}
       if(!near&&s.meet&&Math.abs(p.x-s.meet.x)<64)near='和 '+CH[s.meet.id].name+' 聊聊';
       if(!near)for(const n of s.npcs)if(!n.ko&&Math.abs(p.x-n.x)<68)near='打招呼';
     }
@@ -1216,34 +1324,68 @@ const ROAM={
     if(di!==s.distIdx){s.distIdx=di;s.distT=2.6;s.fade=Math.max(s.fade,.5);s.wipe='swipe'}
     if(s.distT>0)s.distT-=dt;
   },
+  /* ===== 昼夜天空颜色：根据游戏内小时返回天空渐变色 ===== */
+  skyPhase(t){
+    const phases=[
+      {h:0,top:'#050810',mid:'#0a1220',bot:'#0c1410'},
+      {h:5,top:'#1a1a2e',mid:'#3d2c4e',bot:'#2a1f2a'},
+      {h:6.5,top:'#e8917a',mid:'#f0b878',bot:'#c97a5a'},
+      {h:8,top:'#7fb8e0',mid:'#a8d4ec',bot:'#d4e8f0'},
+      {h:12,top:'#4a9fd4',mid:'#7fbde8',bot:'#b8dae8'},
+      {h:17,top:'#3a7fc0',mid:'#7aa8d0',bot:'#c4d8e8'},
+      {h:18.5,top:'#d97a4a',mid:'#e8a060',bot:'#8a4a3a'},
+      {h:20,top:'#2a1a3a',mid:'#3d2a4e',bot:'#1a1420'},
+      {h:22,top:'#0a1424',mid:'#12202a',bot:'#0c1410'},
+      {h:24,top:'#050810',mid:'#0a1220',bot:'#0c1410'}
+    ];
+    for(let i=0;i<phases.length-1;i++){
+      const a=phases[i],b=phases[i+1];
+      if(t>=a.h&&t<=b.h){const f=(t-a.h)/(b.h-a.h);
+        return {top:lerpColor(a.top,b.top,f),mid:lerpColor(a.mid,b.mid,f),bot:lerpColor(a.bot,b.bot,f)}}
+    }
+    return phases[0];
+  },
+  isNight(t){return t<6.5||t>19.5},
   draw(s){
     if(s.inside){this.drawInterior(s);return}
     const w=W(),h=H(),gy=this.gy(),cam=s.cam.x,Wd=this.world.w;
-    // 夜空
+    // 昼夜天空
+    const sp=this.skyPhase(s.time);
     const sky=ctx.createLinearGradient(0,0,0,h);
-    sky.addColorStop(0,'#080d16');sky.addColorStop(.5,'#12202a');sky.addColorStop(1,'#0c1410');
+    sky.addColorStop(0,sp.top);sky.addColorStop(.5,sp.mid);sky.addColorStop(1,sp.bot);
     ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
-    // 星
-    for(let i=0;i<50;i++){
-      const sx=(i*173%w),sy=(i*97%Math.floor(h*.4));
-      const tw=.3+.5*Math.abs(Math.sin(s.t*.8+i));
-      ctx.fillStyle=`rgba(255,255,255,${tw*.6})`;ctx.fillRect(sx,sy,1.6,1.6);
+    // 星星（仅夜晚）
+    if(this.isNight(s.time)){
+      for(let i=0;i<50;i++){
+        const sx=(i*173%w),sy=(i*97%Math.floor(h*.4));
+        const tw=.3+.5*Math.abs(Math.sin(s.t*.8+i));
+        ctx.fillStyle=`rgba(255,255,255,${tw*.6})`;ctx.fillRect(sx,sy,1.6,1.6);
+      }
+      // 月亮
+      const mg=ctx.createRadialGradient(w*.8,h*.16,10,w*.8,h*.16,90);
+      mg.addColorStop(0,'rgba(240,238,215,.95)');mg.addColorStop(.35,'rgba(240,238,215,.5)');mg.addColorStop(1,'rgba(240,238,215,0)');
+      ctx.fillStyle=mg;ctx.beginPath();ctx.arc(w*.8,h*.16,90,0,7);ctx.fill();
+      ctx.fillStyle='#f2f0dc';ctx.beginPath();ctx.arc(w*.8,h*.16,26,0,7);ctx.fill();
+      ctx.fillStyle='rgba(130,140,145,.12)';
+      ctx.beginPath();ctx.arc(w*.8-8,h*.16-7,6,0,7);ctx.arc(w*.8+9,h*.16+8,4,0,7);ctx.arc(w*.8+7,h*.16-11,3,0,7);ctx.fill();
+    }else{
+      // 太阳（白天）
+      const sunX=w*(0.2+(s.time-6.5)/13*.6),sunY=h*.14+Math.sin((s.time-6.5)/13*Math.PI)*-h*.04;
+      const sg=ctx.createRadialGradient(sunX,sunY,10,sunX,sunY,110);
+      sg.addColorStop(0,'rgba(255,240,180,.95)');sg.addColorStop(.3,'rgba(255,220,120,.4)');sg.addColorStop(1,'rgba(255,200,80,0)');
+      ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sunX,sunY,110,0,7);ctx.fill();
+      ctx.fillStyle='#fff4c4';ctx.shadowColor='#ffd864';ctx.shadowBlur=40;
+      ctx.beginPath();ctx.arc(sunX,sunY,30,0,7);ctx.fill();ctx.shadowBlur=0;
     }
-    // 高空云带与薄雾：多层视差让夜空不再平直
+    // 高空云带与薄雾：多层视差
     for(let layer=0;layer<3;layer++){
       const cy=h*(.12+layer*.09),drift=(s.t*(3+layer*2)-cam*(.025+layer*.018))%(w+420);
       const cg=ctx.createLinearGradient(0,cy-30,0,cy+45);
-      cg.addColorStop(0,'rgba(110,145,170,0)');cg.addColorStop(.5,`rgba(110,145,170,${.025+layer*.012})`);cg.addColorStop(1,'rgba(110,145,170,0)');
+      const night=this.isNight(s.time);
+      cg.addColorStop(0,'rgba(110,145,170,0)');cg.addColorStop(.5,`rgba(${night?'110,145,170':'200,215,230'},${night?.025+layer*.012:.05+layer*.02})`);cg.addColorStop(1,'rgba(110,145,170,0)');
       ctx.fillStyle=cg;
       for(let k=-1;k<3;k++){ctx.beginPath();ctx.ellipse(k*430+drift,cy+Math.sin(k+layer)*16,250-layer*35,28+layer*8,0,0,7);ctx.fill()}
     }
-    // 月亮
-    const mg=ctx.createRadialGradient(w*.8,h*.16,10,w*.8,h*.16,90);
-    mg.addColorStop(0,'rgba(240,238,215,.95)');mg.addColorStop(.35,'rgba(240,238,215,.5)');mg.addColorStop(1,'rgba(240,238,215,0)');
-    ctx.fillStyle=mg;ctx.beginPath();ctx.arc(w*.8,h*.16,90,0,7);ctx.fill();
-    ctx.fillStyle='#f2f0dc';ctx.beginPath();ctx.arc(w*.8,h*.16,26,0,7);ctx.fill();
-    ctx.fillStyle='rgba(130,140,145,.12)';
-    ctx.beginPath();ctx.arc(w*.8-8,h*.16-7,6,0,7);ctx.arc(w*.8+9,h*.16+8,4,0,7);ctx.arc(w*.8+7,h*.16-11,3,0,7);ctx.fill();
     // 远山（视差）
     ctx.fillStyle='#0c1518';ctx.beginPath();ctx.moveTo(-20,h*.46);
     for(let x=-20;x<w+40;x+=60){
@@ -1263,13 +1405,19 @@ const ROAM={
     ctx.fillStyle='#111a15';ctx.fillRect(0,gy-120,w,120);
     ctx.strokeStyle='rgba(255,255,255,.03)';ctx.lineWidth=2;
     for(let x=(( -cam*.6)%60);x<w;x+=60){ctx.beginPath();ctx.moveTo(x,gy-120);ctx.lineTo(x,gy);ctx.stroke()}
-    // 世界（驾驶时 C 键切换多个视角）
-    const vzoom=s.driving?([1,1.12,.9,.84][s.view]||1):1;
-    const vyoff=s.driving?([0,-10,0,h*.08][s.view]||0):0;
+    // 世界（驾驶时 C 键切换多个视角，自动导播按街区状态叠加运镜）
+    let vzoom=s.driving?([1,1.12,.9,.84][s.view]||1):1;
+    let vyoff=s.driving?([0,-10,0,h*.08][s.view]||0):0;
+    let camW=cam,vtilt=0;
+    if(s.cineFrame){
+      const cf=s.cineFrame;vzoom=lerp(vzoom,cf.z,.22);vyoff+=cf.y*.22;vtilt=cf.tilt*.3;
+      camW=clamp(cam+cf.x*.35,0,Math.max(0,Wd-w));
+    }
     ctx.save();
+    ctx.translate(w/2,h/2);ctx.rotate(vtilt);ctx.translate(-w/2,-h/2);
     ctx.translate(w/2,gy+vyoff);
     ctx.scale(vzoom,vzoom);
-    ctx.translate(-w/2-cam,-gy);
+    ctx.translate(-w/2-camW,-gy);
     // 建筑门面
     for(const b of s.blds){
       if(b.x+b.w<cam-220||b.x>cam+w+220)continue;
@@ -1294,17 +1442,19 @@ const ROAM={
       ctx.fillStyle='#1a2228';ctx.fillRect(b.x+b.w*.72,by-34,42,22);
       ctx.strokeStyle='rgba(160,180,190,.25)';ctx.strokeRect(b.x+b.w*.72,by-34,42,22);
       ctx.beginPath();ctx.moveTo(b.x+b.w*.22,by-14);ctx.lineTo(b.x+b.w*.22,by-55);ctx.moveTo(b.x+b.w*.22-15,by-42);ctx.lineTo(b.x+b.w*.22+15,by-42);ctx.stroke();
-      // 窗户（发光）
+      // 窗户（夜晚更多亮窗）
       const cols=Math.floor(b.w/64),rows=Math.floor(b.h/70);
+      const night=this.isNight(s.time);
+      const litThresh=night?2:0; // 夜晚 40% 窗亮，白天几乎不亮
       for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
         const wx=b.x+22+c*64,wy=by+24+r*70;
-        const lit=((r*7+c*3+Math.floor(b.x))%5)<2;
-        ctx.fillStyle=lit?'rgba(255,208,120,.55)':'rgba(90,120,140,.14)';
+        const lit=((r*7+c*3+Math.floor(b.x))%5)<litThresh;
+        ctx.fillStyle=lit?'rgba(255,208,120,.65)':night?'rgba(60,80,100,.18)':'rgba(150,180,210,.22)';
         ctx.fillRect(wx,wy,34,40);
         ctx.strokeStyle='rgba(0,0,0,.4)';ctx.lineWidth=1;ctx.strokeRect(wx,wy,34,40);
         ctx.fillStyle='rgba(0,0,0,.3)';ctx.fillRect(wx+16,wy,2,40);ctx.fillRect(wx,wy+19,34,2);
         if((r+c)%4===0){ctx.fillStyle='rgba(220,230,230,.12)';ctx.fillRect(wx+3,wy+3,4,34)}
-        if(lit){ctx.fillStyle='rgba(255,208,120,.07)';ctx.fillRect(wx-6,wy-6,46,52)}
+        if(lit){ctx.fillStyle='rgba(255,208,120,.1)';ctx.fillRect(wx-6,wy-6,46,52)}
         if((r*3+c+Math.floor(b.x))%5===1){
           ctx.fillStyle='#293137';ctx.fillRect(wx+40,wy+22,17,12);
           ctx.strokeStyle='rgba(255,255,255,.12)';ctx.strokeRect(wx+40,wy+22,17,12);
@@ -1378,6 +1528,24 @@ const ROAM={
     }
     // 车道边线
     ctx.fillStyle='rgba(235,225,180,.09)';ctx.fillRect(0,h*.86,Wd,3);
+    // 细节：雨天地面反光（湿沥青镜面感）
+    if(s.rain.length>0){
+      const wetG=ctx.createLinearGradient(0,rdTop,0,h);
+      wetG.addColorStop(0,'rgba(120,160,200,0)');wetG.addColorStop(.6,'rgba(100,140,180,.10)');wetG.addColorStop(1,'rgba(140,180,220,.16)');
+      ctx.fillStyle=wetG;ctx.fillRect(0,rdTop,Wd,h-rdTop);
+      // 路灯/霓虹在湿地面的条状反光
+      for(const b of s.blds){if(b.x<cam-200||b.x>cam+w+200)continue;
+        if(b.kind==='bar'||b.kind==='club'||b.kind==='mart'){
+          ctx.fillStyle='rgba(255,180,90,.12)';ctx.fillRect(b.x+b.w*.3,rdTop+20,b.w*.3,h*.12)}}
+    }
+    // 细节：地面贴纸（脚印、血迹），雨天更明显
+    if(s.decals&&s.decals.length){
+      for(const d of s.decals){
+        ctx.fillStyle=d.c;ctx.globalAlpha=Math.min(.6,d.life/6);
+        ctx.beginPath();ctx.ellipse(d.x,gy+40+(d.y||0)*.1,d.sz,d.sz*.5,0,0,7);ctx.fill();
+      }
+      ctx.globalAlpha=1;
+    }
     // 草坪/花坛
     for(let fx=120;fx<Wd;fx+=130){
       if(fx<cam-100||fx>cam+w+100)continue;
@@ -1432,14 +1600,20 @@ const ROAM={
       if(c.x<s.cam.x-160||c.x>s.cam.x+w+160)continue;
       const moving=Math.abs(c.vx||0)>8;
       const cy=gy-20;
-      // 行驶中的车头灯
-      if(moving){
-        const hx=c.x+Math.sign(c.vx)*(c.truck?56:40);
-        const lg=ctx.createLinearGradient(hx,cy,hx+Math.sign(c.vx)*220,cy);
-        lg.addColorStop(0,'rgba(255,240,190,.30)');lg.addColorStop(1,'rgba(255,240,190,0)');
+      // 细节：车头灯 — 行驶时常亮；夜间静止的车（含玩家车）也亮
+      const night=this.isNight(s.time);
+      if(moving||(night&&c===s.driving)){
+        const dir=Math.sign(c.vx)||c.face||1;
+        const hx=c.x+dir*(c.truck?56:40);
+        const lg=ctx.createLinearGradient(hx,cy,hx+dir*220,cy);
+        const bright=night?.42:.30;
+        lg.addColorStop(0,`rgba(255,240,190,${bright})`);lg.addColorStop(1,'rgba(255,240,190,0)');
         ctx.fillStyle=lg;ctx.beginPath();
-        ctx.moveTo(hx,cy-10);ctx.lineTo(hx+Math.sign(c.vx)*230,cy-48);
-        ctx.lineTo(hx+Math.sign(c.vx)*230,cy+50);ctx.lineTo(hx,cy+10);ctx.closePath();ctx.fill();
+        ctx.moveTo(hx,cy-10);ctx.lineTo(hx+dir*230,cy-48);
+        ctx.lineTo(hx+dir*230,cy+50);ctx.lineTo(hx,cy+10);ctx.closePath();ctx.fill();
+        // 灯泡点
+        ctx.fillStyle=night?'rgba(255,250,210,.95)':'rgba(255,240,190,.6)';
+        ctx.beginPath();ctx.arc(hx,cy-3,2.4,0,7);ctx.fill();
       }
       RACE.car(c.x,cy,c.c,c.angry,c.truck,moving?c.tilt:c.tilt||-.012);
       // 玩家坐在车里：车窗外露个头
@@ -1738,15 +1912,17 @@ const ROAM={
           ctx.fillText('!',n.x,gy-108);
         }
       }
-      if(Math.abs(n.x-s.p.x)<54){
-        ctx.fillStyle='#fff';ctx.font='11px "PingFang SC",sans-serif';ctx.textAlign='center';
-        ctx.fillText(n.n,n.x,gy-100);
+      const showName=n.named?Math.abs(n.x-s.p.x)<190:Math.abs(n.x-s.p.x)<54;
+      if(showName){
+        ctx.fillStyle=n.named?'#ffd98a':'#fff';ctx.font=(n.named?'900 12px':'11px')+' "PingFang SC",sans-serif';ctx.textAlign='center';
+        if(n.named){ctx.shadowColor=n.c;ctx.shadowBlur=8}
+        ctx.fillText(n.n,n.x,gy-100);ctx.shadowBlur=0;
       }
     }
     // 玩家（驾驶时由车窗外露头替代）
     const pc=CH[SV.d.char];
     if(!s.driving){
-      drawSide(s.p.x,gy+s.p.y,{c:pc.c,c2:pc.c2,h:100,face:s.p.face,st:s.p.state,ph:s.p.ph,seed:2.6,
+      drawSide(s.p.x,gy+s.p.y,{c:pc.c,c2:pc.c2,char:SV.d.char,h:100,face:s.p.face,st:s.p.state,ph:s.p.ph,seed:2.6,
         band:SV.d.char==='jiaxuan'?'#c03030':null});
       // 角色光晕
       const pg=ctx.createRadialGradient(s.p.x,gy-50,10,s.p.x,gy-50,90);
@@ -1880,14 +2056,14 @@ const ROAM={
     const groundMist=ctx.createLinearGradient(0,h*.68,0,h);
     groundMist.addColorStop(0,'rgba(120,155,165,0)');groundMist.addColorStop(.65,'rgba(120,155,165,.035)');groundMist.addColorStop(1,'rgba(120,155,165,0)');
     ctx.fillStyle=groundMist;ctx.fillRect(0,h*.68,w,h*.32);
-    // 雨丝（屏幕空间）
-    ctx.strokeStyle='rgba(178,204,226,.17)';ctx.lineWidth=1;ctx.beginPath();
+    // 雨丝（仅雨天绘制）
+    if(s.weather==='rain'){ctx.strokeStyle='rgba(178,204,226,.17)';ctx.lineWidth=1;ctx.beginPath();
     for(const r of s.rain){
       const sx=r.x-s.cam.x;
       if(sx<-30||sx>w+30)continue;
       ctx.moveTo(sx,r.y);ctx.lineTo(sx-r.l*.2,r.y+r.l);
     }
-    ctx.stroke();
+    ctx.stroke();}
     // 顶部状态条
     ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,w,44);
     ctx.fillStyle='#d8c478';ctx.font='800 14px "PingFang SC",sans-serif';ctx.textAlign='left';
@@ -1921,7 +2097,8 @@ const ROAM={
     }
     // 驾驶速度表
     if(s.driving){
-      const spd=Math.abs(s.driving.vx),pct=clamp(spd/(s.driving.truck?340:450),0,1);
+      const spec=s.driving.spec||(s.driving.truck?{maxV:340,hp:100,n:'货车'}:{maxV:450,hp:100,n:'轿车'}),mhp=s.driving.mhp||spec.hp||100;
+      const spd=Math.abs(s.driving.vx),pct=clamp(spd/spec.maxV,0,1);
       ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(0,h-34,190,24);
       ctx.fillStyle='#1a2024';ctx.fillRect(92,h-28,88,10);
       ctx.fillStyle=pct>.85?'#ff4747':pct>.6?'#ffb347':'#7fe08a';
@@ -1930,12 +2107,15 @@ const ROAM={
       ctx.fillText(`车速 ${Math.round(spd/5)}`,12,h-16);
       ctx.fillStyle='rgba(143,208,255,.75)';ctx.font='700 11px "PingFang SC",sans-serif';
       ctx.fillText('视角 '+['标准','近身','广角','低机位'][s.view]+' · C',320,h-16);
-      if(s.driving.hp!=null&&s.driving.hp<100){
+      ctx.fillStyle='rgba(143,208,255,.8)';ctx.font='700 10px "PingFang SC",sans-serif';ctx.textAlign='left';
+      ctx.fillText(spec.n,12,h-40);
+      if(s.driving.hp!=null){
+        const hpct=clamp(s.driving.hp/mhp,0,1);
         ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(198,h-34,110,24);
         ctx.fillStyle='#ff8a5c';ctx.font='800 12px "PingFang SC",sans-serif';
         ctx.fillText('车况',206,h-19);
         ctx.fillStyle='#1a2024';ctx.fillRect(242,h-28,58,10);
-        ctx.fillStyle=s.driving.hp<35?'#ff4747':'#ffd24d';ctx.fillRect(242,h-28,58*clamp(s.driving.hp/100,0,1),10);
+        ctx.fillStyle=hpct<.35?'#ff4747':'#ffd24d';ctx.fillRect(242,h-28,58*hpct,10);
       }
     }
     ctx.fillStyle='#80796d';ctx.font='11px "PingFang SC",sans-serif';ctx.textAlign='right';
@@ -2075,17 +2255,18 @@ const ROAM={
   },
   interiorObjs(kind){
     const table={
-      apartment:[['🛋','在沙发躺一会','rest',.24],['📺','看电视','info',.5],['🗄','整理抽屉','loot',.76],['🪟','看看窗外','info',.38]],
+      apartment:[['🛋','在沙发躺一会','rest',.24],['📺','看电视','info',.5],['🗄','整理抽屉','loot',.76],['🪟','看看窗外','info',.38],['🎮','玩 PS5','ps5',.62],['💡','灯','light',.88]],
       bar:[['🍺','点一杯','drink',.24],['🎲','赌一把','gamble',.5],['🎧','听点歌','info',.74],['🎱','打一杆','gamble',.38]],
       club:[['💃','跳一段','dance',.22],['🍸','喝一杯','drink',.5],['💵','小费换情报','bribe',.78],['📸','拍张照','info',.38]],
       mart:[['🛒','翻货架','loot',.22],['❄','冷柜饮料','drink',.5],['💳','买手雷','buygren',.78],['📻','听广播','info',.38]],
       gym:[['🥊','打沙袋','train',.24],['🏋','练力量','train',.52],['🚿','冲个澡','rest',.78],['🥤','喝蛋白粉','drink',.38]],
-      garage:[['🔧','改装武器','shop',.24],['🛞','翻零件','loot',.52],['🚗','看看车','info',.78],['🔫','擦枪','train',.38]],
+      garage:[['🔧','改装武器','shop',.24],['🛞','翻货','loot',.52],['🚗','看看车','info',.78],['🔫','擦枪','train',.38]],
       pawn:[['💎','卖旧货','sell',.24],['💰','赎当','loot',.52],['📜','打听消息','info',.8],['🕰','看看怀表','info',.38]],
       church:[['🕯','点蜡烛','pray',.24],['⛪','祷告','pray',.52],['📖','听布道','info',.8],['🙏','忏悔','pray',.38]],
       hospital:[['🩺','处理伤口','heal',.24],['💊','拿药','heal',.52],['🛏','躺一会','rest',.8],['🧾','看病例','info',.38]],
       warehouse:[['📦','翻货箱','loot',.22],['🪝','找工具','loot',.52],['🔑','撬柜子','vault',.8],['📻','调收音机','info',.38]],
-      vault:[['🔐','撬保险柜','vault',.26],['📦','翻箱子','loot',.54],['🚪','查看出口','info',.82],['🔧','检查锁芯','train',.38]]
+      vault:[['🔐','撬保险柜','vault',.26],['📦','翻箱子','loot',.54],['🚪','查看出口','info',.82],['🔧','检查锁芯','train',.38]],
+      subway:[['🎫','买车票 ($40)','ticket',.2],['🚇','上车 · 前往下一站','board',.5],['🪑','坐下休息','rest',.78],['📺','看时刻表','info',.34]]
     };
     const rows=table[kind]||table.apartment;
     return rows.map(([ic,n,act,x])=>({ic,n,act,x,cd:0}));
@@ -2113,9 +2294,9 @@ const ROAM={
     const a=SV.d.aff[c.id];
     s.floats.push({x:s.p.x,y:-160,t:'好感度 +'+gain+' ('+a+'/100)',life:1.6,c:c.c});
     // 好感度里程碑奖励
-    if(a>=30&&!ins._g30){ins._g30=true;addParts(40);SV.save();s.floats.push({x:s.p.x,y:-190,t:'关系升温 · 零件 +40',life:2,c:'#7fe08a'});AU.ok&&AU.ok()}
+    if(a>=30&&!ins._g30){ins._g30=true;addParts(40);SV.save();s.floats.push({x:s.p.x,y:-190,t:'关系升温 · +$40',life:2,c:'#7fe08a'});AU.ok&&AU.ok()}
     if(a>=60&&!ins._g60){ins._g60=true;SV.d.grenades=Math.min(9,(SV.d.grenades||0)+1);SV.save();s.floats.push({x:s.p.x,y:-190,t:'他塞给你一颗手雷',life:2,c:'#c58bff'});AU.ok&&AU.ok()}
-    if(a>=90&&!ins._g90){ins._g90=true;SV.d.parts=(SV.d.parts||0)+120;SV.save();s.floats.push({x:s.p.x,y:-190,t:'交情不浅 · 零件 +120',life:2.2,c:'#ffd24d'});AU.ok&&AU.ok()}
+    if(a>=90&&!ins._g90){ins._g90=true;SV.d.parts=(SV.d.parts||0)+120;SV.save();s.floats.push({x:s.p.x,y:-190,t:'交情不浅 · +$120',life:2.2,c:'#ffd24d'});AU.ok&&AU.ok()}
   },
   doInside(s,o){
     if(o.cd>0){AU.empty&&AU.empty();return}
@@ -2125,55 +2306,88 @@ const ROAM={
     const clearW=()=>{s.wanted=0;s.evadeT=0;s.policeCars=[];s.cops=[];s.roadblocks=[];s.starsFlash=.4};
     switch(o.act){
       case 'drink':
-        if(parts()<5){AU.empty&&AU.empty();say('零件不足 (需5)','#ff4747');return}
+        if(parts()<5){AU.empty&&AU.empty();say('钱不够 (需5)','#ff4747');return}
         SV.d.parts-=5;s.boostT=Math.max(s.boostT,10);o.cd=3;SV.save();AU.uiSelect&&AU.uiSelect();
         say('一杯下肚 · 冲刺强化 10s','#8fd0ff');break;
       case 'gamble':
-        if(parts()<10){AU.empty&&AU.empty();say('零件不足 (需10)','#ff4747');return}
+        if(parts()<10){AU.empty&&AU.empty();say('钱不够 (需10)','#ff4747');return}
         o.cd=2;
-        if(Math.random()<.5){addParts(30);SV.save();AU.ok&&AU.ok();say('赌赢了 +30 零件','#7fe08a')}
-        else{SV.d.parts-=10;SV.save();AU.empty&&AU.empty();say('输了 10 零件','#ff4747')}
+        if(Math.random()<.5){addParts(30);SV.save();AU.ok&&AU.ok();say('赌赢了 +$30','#7fe08a');ach('gambler')}
+        else{SV.d.parts-=10;SV.save();AU.empty&&AU.empty();say('输了 $10','#ff4747')}
         break;
       case 'info':{
         o.cd=.8;
-        const lines=['这地方以前很干净，后来人都学会了装聋。','别盯着墙上的镜子看，镜子后面通常有人。','外面下雨了。圣洛的雨从来洗不干净什么。','我听说范家轩的怀表还没找到。','有条子在打听你，最近少露面。'];
+        const lines=['这地方以前很干净，后来人都学会了装聋。','别盯着墙上的镜子看，镜子后面通常有人。','外面下雨了。圣洛的雨从来洗不干净什么。','我听说范家轩的怀表还没找到。','有条子在打听你，最近少露面。','（电视里）家轩工作室年度作品《天生杀手》蝉联销量榜首。','（电视里）本台记者报道：有玩家在公寓发现了一张神秘海报……'];
         DLG.say(SV.d.char,lines[irand(0,lines.length-1)],{dur:2200});break;}
       case 'dance':
         o.cd=5;SV.d.friend=Math.min(100,(SV.d.friend||0)+1);SV.save();s.boostT=Math.max(s.boostT,10);
         AU.uiSelect&&AU.uiSelect();say('跳到出汗 · 友好度 +1','#ff7fb1');break;
       case 'bribe':
-        if(parts()<25){AU.empty&&AU.empty();say('零件不足 (需25)','#ff4747');return}
+        if(parts()<25){AU.empty&&AU.empty();say('钱不够 (需25)','#ff4747');return}
         SV.d.parts-=25;clearW();o.cd=8;SV.save();AU.ok&&AU.ok();
         say('关系打通 · 通缉清零','#7fe08a');break;
       case 'loot':{
         o.cd=12;const g=7+irand(0,13);addParts(g);SV.save();AU.noise&&AU.noise(.16,.12,260);
-        say('翻到 '+g+' 零件','#ffd24d');break;}
+        say('翻到 $'+g,'#ffd24d');break;}
       case 'buygren':
         if(SV.d.grenades==null)SV.d.grenades=3;
-        if(parts()<30){AU.empty&&AU.empty();say('零件不足 (需30)','#ff4747');return}
+        if(parts()<30){AU.empty&&AU.empty();say('钱不够 (需30)','#ff4747');return}
         if(SV.d.grenades>=9){AU.empty&&AU.empty();say('手雷已满','#ffd24d');return}
         SV.d.parts-=30;SV.d.grenades++;o.cd=1;SV.save();AU.uiSelect&&AU.uiSelect();
         say('+1 手雷','#c58bff');break;
+      case 'ps5':
+        o.cd=2;AU.uiSelect&&AU.uiSelect();
+        PS5.open();break;
+      case 'light':
+        s.lightOn=!s.lightOn;o.cd=1;AU.uiSelect&&AU.uiSelect();
+        s.floats=s.floats||[];s.floats.push({x:p.x,y:-130,t:s.lightOn?'灯 开 了':'灯 关 了',life:1,c:'#ffd98a'});break;
       case 'train':
         o.cd=6;s.boostT=Math.max(s.boostT,14);AU.punch&&AU.punch();say('练到肌肉发烫 · 冲刺 14s','#ff6a5c');break;
       case 'rest':
-        o.cd=10;clearW();SV.save();AU.ok&&AU.ok();say('睡了一觉 · 通缉清零并已存档','#7fe08a');break;
+        o.cd=10;clearW();
+        // 睡觉推进时间到早上 8 点
+        const cur=s.time,skip=cur<8?(8-cur):(32-cur);
+        s.time=(s.time+skip)%24;SV.d.roamTime=s.time;HUD.clock(s.time);
+        SV.save();AU.ok&&AU.ok();say('睡了一觉 · 时间跳到早上','#7fe08a');ach('sleeper');break;
+      case 'ticket':
+        if(parts()<40){AU.empty&&AU.empty();say('钱不够 (需40)','#ff4747');return}
+        if(s.inside.ticket){say('已经买过票了','#ffd24d');return}
+        SV.d.parts-=40;s.inside.ticket=true;o.cd=1;SV.save();AU.uiSelect&&AU.uiSelect();
+        say('车票到手 · 可以上车了','#8fd0ff');break;
+      case 'board':
+        if(!s.inside.ticket){AU.empty&&AU.empty();say('先去买票','#ff4747');return}
+        o.cd=5;s.inside.ticket=false;AU.uiSelect&&AU.uiSelect();
+        say('列车启动 · 前往下一站','#8fd0ff');
+        // 找到下一个地铁站，传送玩家过去
+        const subs=this.world.blds.filter(b=>b.kind==='subway');
+        if(subs.length>1){
+          const idx=subs.findIndex(b=>b===s.inside.b);
+          const next=subs[(idx+1)%subs.length];
+          setTimeout(()=>{
+            if(!s.inside)return;
+            s.inside.b=next;s.inside.contact=CONTACTS.subway||null;
+            s.p.x=W()*.5;s.p.y=0;s.p.vy=0;s.p.onG=true;s.p.state='idle';s.fade=.6;s.wipe='swipe';s.wipeT=0;
+            DLG.say('system','已到达：'+next.n,{name:'',dur:2200});
+            ach('subway');
+          },2200);
+        }else{setTimeout(()=>say('这是终点站','#ffd24d'),800)}
+        break;
       case 'shop':
         o.cd=1;this.shopPanel();break;
       case 'sell':{
         o.cd=25;const g=18+irand(0,24);addParts(g);s._pawnT=25;SV.save();AU.ok&&AU.ok();
-        say('卖掉旧货 +'+g+' 零件','#7fe08a');break;}
+        say('卖掉旧货 +$'+g,'#7fe08a');break;}
       case 'pray':
         o.cd=15;SV.d.friend=Math.min(100,(SV.d.friend||0)+2);SV.save();AU.ok&&AU.ok();
         say('心里平静了一些 · 友好度 +2','#c9b06a');break;
       case 'heal':
-        if(parts()<10){AU.empty&&AU.empty();say('零件不足 (需10)','#ff4747');return}
+        if(parts()<10){AU.empty&&AU.empty();say('钱不够 (需10)','#ff4747');return}
         SV.d.parts-=10;clearW();o.cd=8;s.boostT=Math.max(s.boostT,8);SV.save();AU.ok&&AU.ok();
         say('伤口处理好了 · 通缉清零','#8fd0ff');break;
       case 'vault':
         if(s.inside.b.looted){o.cd=3;say('柜子已经空了','#80796d');return}
         s.inside.b.looted=true;o.cd=3;addParts(90);SV.save();AU.ok&&AU.ok();
-        say('撬开保险柜 +90 零件','#d8c478');break;
+        say('撬开保险柜 +$90','#d8c478');break;
       default:
         o.cd=1;say('没什么特别的','#80796d');
     }
@@ -2275,6 +2489,31 @@ const ROAM={
         for(let i=0;i<8;i++){const a=i/8*Math.PI*2;ctx.fillStyle='#d8c478';ctx.beginPath();ctx.arc(cx+Math.cos(a)*r*.82,cy+Math.sin(a)*r*.82,4,0,7);ctx.fill()}
         ctx.fillStyle='#d8c478';ctx.font='900 12px sans-serif';ctx.textAlign='center';ctx.fillText('VAULT 01',cx,cy+4);
       }
+    }else if(ins.kind==='subway'){
+      // 站台地面 + 黄色安全线
+      ctx.fillStyle='#1a1c20';ctx.fillRect(0,gy-28,w,28);
+      ctx.fillStyle='#ffd24d';ctx.fillRect(0,gy-30,w,5);
+      for(let x=0;x<w;x+=24){ctx.fillStyle='#2a2d33';ctx.fillRect(x,gy-22,20,18)}
+      // 轨道（右侧）
+      const tx=w*.72;
+      ctx.fillStyle='#0a0c0e';ctx.fillRect(tx,gy-20,w-tx,h-gy+20);
+      ctx.fillStyle='#3a3d42';ctx.fillRect(tx+12,gy-14,4,h-gy+14);ctx.fillRect(tx+w*.12,gy-14,4,h-gy+14);
+      for(let y=gy+10;y<h;y+=22){ctx.fillStyle='#4a4d52';ctx.fillRect(tx,y,w*.16,4)}
+      // 站台柱 + 灯
+      for(const px of [.1,.3,.5]){ctx.fillStyle='#2a2d33';ctx.fillRect(w*px-8,0,16,gy);
+        ctx.fillStyle='#ffe9b8';ctx.fillRect(w*px-22,gy-30,44,5);
+        const lg=ctx.createLinearGradient(w*px,0,w*px,gy);lg.addColorStop(0,'rgba(255,233,184,.18)');lg.addColorStop(1,'rgba(255,233,184,0)');
+        ctx.fillStyle=lg;ctx.beginPath();ctx.moveTo(w*px-30,gy-25);ctx.lineTo(w*px+30,gy-25);ctx.lineTo(w*px+70,gy);ctx.lineTo(w*px-70,gy);ctx.closePath();ctx.fill()}
+      // 站名牌
+      ctx.fillStyle='#1a3a4a';ctx.fillRect(w*.32,gy*.16,w*.36,46);
+      ctx.fillStyle='#ffd24d';ctx.font='900 18px sans-serif';ctx.textAlign='center';ctx.fillText(ins.b.n,w*.5,gy*.16+30);
+      // 售票机
+      const vmx=w*.08,vmy=gy-96;
+      ctx.fillStyle='#1a2830';ctx.fillRect(vmx,vmy,70,96);ctx.fillStyle='#2a3a44';ctx.fillRect(vmx+4,vmy+6,62,30);
+      ctx.fillStyle=ins.ticket?'#7fe08a':'#ff6a5c';ctx.font='900 10px sans-serif';ctx.textAlign='center';
+      ctx.fillText(ins.ticket?'已购票':'购票中',vmx+35,vmy+25);
+      ctx.fillStyle='#3a4a54';ctx.fillRect(vmx+8,vmy+42,54,40);
+      ctx.fillStyle='#ffd24d';ctx.fillRect(vmx+54,vmy+48,8,18);
     }else if(ins.kind==='bar'||ins.kind==='club'){
       // 吧台
       const bx=w*.06,bw=w*.88,by=gy-64;
@@ -2405,6 +2644,14 @@ const ROAM={
       ctx.beginPath();ctx.arc(w*.5,gy*.4+10,12,0,Math.PI);ctx.stroke();
     }
     ctx.restore();
+    // 细节：关灯后室内变暗，只剩窗外微光
+    if(ins.kind==='apartment'&&s.lightOn===false){
+      ctx.fillStyle='rgba(0,0,0,.78)';ctx.fillRect(0,0,w,h);
+      // 窗外透进的一点冷光
+      const wg=ctx.createRadialGradient(w*.38,gy*.3,10,w*.38,gy*.3,w*.5);
+      wg.addColorStop(0,'rgba(120,160,200,.12)');wg.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=wg;ctx.fillRect(0,0,w,h);
+    }
     // —— 室内动态氛围（不同场所各自的生活感） ——
     if(ins.kind==='hospital'){
       ctx.strokeStyle='rgba(127,224,138,.45)';ctx.lineWidth=1.5;ctx.beginPath();
@@ -2434,6 +2681,16 @@ const ROAM={
     }else if(ins.kind==='apartment'){
       ctx.fillStyle='rgba(120,190,255,'+(.12+.08*Math.sin(s.t*3))+')';
       ctx.fillRect(w*.78,gy-92,w*.12,60);
+      // 工作室彩蛋：墙上挂着一张「家轩工作室」的海报
+      const px=w*.12,py=gy-200,pw=64,ph=48;
+      ctx.fillStyle='#1a1a22';ctx.fillRect(px,py,pw,ph);
+      ctx.strokeStyle='rgba(216,196,120,.5)';ctx.lineWidth=1.5;ctx.strokeRect(px,py,pw,ph);
+      ctx.fillStyle='#d8c478';ctx.font='700 8px sans-serif';ctx.textAlign='center';
+      ctx.fillText('JIAXUAN',px+pw/2,py+16);
+      ctx.fillStyle='#8a94a6';ctx.font='600 6px sans-serif';
+      ctx.fillText('STUDIO',px+pw/2,py+28);
+      ctx.fillStyle='rgba(216,196,120,.4)';ctx.font='500 5px sans-serif';
+      ctx.fillText('BORN TO BE',px+pw/2,py+40);
     }else if(ins.kind==='warehouse'){
       ctx.fillStyle='rgba(207,232,160,.05)';
       for(let i=0;i<3;i++){ctx.beginPath();ctx.moveTo(w*(.2+i*.25),0);ctx.lineTo(w*(.28+i*.25),0);ctx.lineTo(w*(.34+i*.25),gy);ctx.lineTo(w*(.18+i*.25),gy);ctx.closePath();ctx.fill()}
@@ -2537,7 +2794,7 @@ const ROAM={
     // 玩家
     const pc=CH[SV.d.char];
     ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(s.p.x,gy+2,26,7,0,0,7);ctx.fill();
-    drawSide(s.p.x,gy+s.p.y,{c:pc.c,c2:pc.c2,h:100,face:s.p.face,st:s.p.state,ph:s.p.ph,seed:2.6,
+    drawSide(s.p.x,gy+s.p.y,{c:pc.c,c2:pc.c2,char:SV.d.char,h:100,face:s.p.face,st:s.p.state,ph:s.p.ph,seed:2.6,
       band:SV.d.char==='jiaxuan'?'#c03030':null});
     // 漂浮文字
     if(s.floats){for(const f of s.floats){
@@ -2557,14 +2814,25 @@ const ROAM={
     ctx.fillStyle='rgba(255,255,255,.4)';ctx.font='11px "PingFang SC",sans-serif';ctx.textAlign='right';
     ctx.fillText('E 互动 · Esc 离开',w-18,26);
   },
-  callContact(c){
+  callContact(c,activity){
     const end=SV.d.ending;
     if(end==='B'&&c.id==='jiakai'){DLG.say('','（您拨打的用户已无法接通。）',{name:'圣洛通',dur:2800});SV.d.friend=Math.max(0,SV.d.friend-3);SV.save();return}
     if(c.id==='wuji'||c.id==='ren'){DLG.say('','（对方没有接听。也许永远别接最好。）',{name:'圣洛通',dur:2400});return}
     if(!CH[c.id]){DLG.say('zhu','有活干的时候再打给我。',{name:'朱子轩',dur:2200});return}
     const s=this.s;if(!s)return;
-    s.meet={id:c.id,x:1980,gone:false};
-    DLG.say(c.id,'行，篮球场看台见。',{dur:2000});
+    // 按活动类型设定约见地点与开场台词
+    const locMap={
+      drink:{x:1420,spot:'老地方酒吧',msg:'行，老地方酒吧见，我请你喝一轮。'},
+      drive:{x:1980,spot:'篮球场看台',msg:'兜风？我的车刚加过油，桥头见。'},
+      debt:{x:1980,spot:'篮球场看台',msg:'收债？行，这票我陪你去，到了看我脸色。'},
+      fight:{x:1980,spot:'篮球场看台',msg:'有人动你？等着，我抄家伙就到。'},
+      race:{x:860,spot:'夜路起点',msg:'飙车？别输得太难看——老地方夜路，三分钟。'},
+      club:{x:1420,spot:'夜店门口',msg:'夜店？行，今晚放松，别喝趴了。'}
+    };
+    const loc=locMap[activity]||locMap.drink;
+    s.meet={id:c.id,x:loc.x,gone:false,activity};
+    DLG.say(c.id,loc.msg,{dur:2000});
+    HUD.prompt('前往 <b>'+loc.spot+'</b> 与 '+c.name+' 碰头');
   },
   /* 叫车：跨街区快速移动，重置通缉 */
   hailTaxi(toX){
@@ -2578,22 +2846,95 @@ const ROAM={
     DLG.say('taxi','「到了，这边就是码头区。别在条子眼皮底下惹事。」',{name:'出租车',dur:2400});
   },
   /* 武器店：升级武器等级 / 改装 / 买手雷 */
+  enterRange(){
+    G.modal=true;HUD.hide();DLG.hideAll();
+    const p=el('<div id="range" style="position:fixed;inset:0;z-index:80;background:rgba(8,12,16,.96);display:flex;flex-direction:column;align-items:center;justify-content:center">');
+    document.body.appendChild(p);
+    const toast=(t,c)=>{const d=el(`<div style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(0,0,0,.88);border:1px solid ${c||'#ffd98a'};padding:8px 18px;font-size:13px;color:${c||'#ffd98a'};z-index:90;white-space:nowrap;border-radius:4px">${t}</div>`);p.appendChild(d);setTimeout(()=>d.remove(),1400)};
+    const menu=()=>{
+      p.innerHTML='';
+      p.appendChild(el(`<div style="font-size:11px;letter-spacing:8px;color:#7fd0ff;margin-bottom:6px">S H O O T I N G · R A N G E</div>`));
+      p.appendChild(el(`<div style="font-size:clamp(22px,3vw,30px);font-weight:900;letter-spacing:4px;color:#fff;margin-bottom:24px">靶 场</div>`));
+      const wrap=el('<div style="display:flex;gap:18px;flex-wrap:wrap;justify-content:center">');
+      const items=[
+        {n:'试 枪',ic:'🎯',d:'移动鼠标瞄准，点击射击靶子',fn:()=>shootGame()},
+        {n:'改装武器',ic:'🔧',d:'调整武器配件与等级',fn:()=>{close();ARMORY.panel('models',()=>this.enterRange())}}
+      ];
+      for(const it of items){
+        const c=el(`<div style="width:200px;height:180px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.14);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;transition:.2s">
+          <div style="font-size:42px">${it.ic}</div>
+          <div style="font-size:17px;font-weight:800;color:#fff;margin-top:10px;letter-spacing:2px">${it.n}</div>
+          <div style="font-size:12px;color:#8a94a6;margin-top:6px;text-align:center;padding:0 10px">${it.d}</div>
+        </div>`);
+        c.onmouseenter=()=>{c.style.background='rgba(127,208,255,.12)';c.style.borderColor='#7fd0ff'};
+        c.onmouseleave=()=>{c.style.background='rgba(255,255,255,.04)';c.style.borderColor='rgba(255,255,255,.14)'};
+        c.onclick=()=>{AU.uiSelect();it.fn()};
+        wrap.appendChild(c);
+      }
+      p.appendChild(wrap);
+      p.appendChild(el('<div style="margin-top:22px;font-size:12px;color:#6f7885">按 <b style="color:#fff">Esc</b> 返回漫游</div>'));
+    };
+    const shootGame=()=>{
+      p.innerHTML='';
+      const cv=el('<canvas width="640" height="400" style="background:#1a1f26;border:2px solid #2a3038;border-radius:8px;cursor:crosshair"></canvas>');
+      const info=el('<div style="margin-bottom:10px;color:#fff;font-size:15px"></div>');
+      p.appendChild(info);p.appendChild(cv);
+      const ctx=cv.getContext('2d');
+      let targets=[],score=0,time=30,last=performance.now(),over=false,mx=320,my=200;
+      const spawn=()=>targets.push({x:60+Math.random()*520,y:60+Math.random()*280,r:22+Math.random()*16,vx:(Math.random()-.5)*1.6,vy:(Math.random()-.5)*1.6});
+      for(let i=0;i<4;i++)spawn();
+      const onMove=e=>{const r=cv.getBoundingClientRect();mx=(e.clientX-r.left)*(640/r.width);my=(e.clientY-r.top)*(400/r.height)};
+      const onClick=()=>{if(over)return;AU.shot&&AU.shot();
+        let hit=false;
+        for(let i=targets.length-1;i>=0;i--){const t=targets[i];const dx=mx-t.x,dy=my-t.y;if(dx*dx+dy*dy<t.r*t.r){targets.splice(i,1);score+=10;hit=true;spawn();AU.hit&&AU.hit();break}}
+        if(!hit)AU.miss&&AU.miss();
+      };
+      cv.addEventListener('mousemove',onMove);cv.addEventListener('click',onClick);
+      let keyHandler;
+      G.onKey=code=>{if(code==='Escape'){cleanup();menu()}};
+      const cleanup=()=>{cv.removeEventListener('mousemove',onMove);cv.removeEventListener('click',onClick);G.onKey=null};
+      const loop=()=>{if(!p.isConnected)return;
+        const now=performance.now(),dt=(now-last)/1000;last=now;
+        if(!over){time-=dt;if(time<=0){time=0;over=true}
+          for(const t of targets){t.x+=t.vx;t.y+=t.vy;if(t.x<t.r||t.x>640-t.r)t.vx*=-1;if(t.y<t.r||t.y>400-t.r)t.vy*=-1}
+        }
+        info.textContent=`分数 ${score}　|　剩余 ${Math.ceil(time)}s　|　击中靶子得分`;
+        ctx.fillStyle='#1a1f26';ctx.fillRect(0,0,640,400);
+        // 远景靶子墙
+        ctx.fillStyle='#252b33';ctx.fillRect(0,300,640,100);
+        for(const t of targets){
+          ctx.beginPath();ctx.arc(t.x,t.y,t.r,0,7);ctx.fillStyle='#e8e4dc';ctx.fill();
+          ctx.beginPath();ctx.arc(t.x,t.y,t.r*.65,0,7);ctx.fillStyle='#ff4747';ctx.fill();
+          ctx.beginPath();ctx.arc(t.x,t.y,t.r*.3,0,7);ctx.fillStyle='#fff';ctx.fill();
+        }
+        // 准星
+        ctx.strokeStyle='#7fd0ff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(mx-10,my);ctx.lineTo(mx+10,my);ctx.moveTo(mx,my-10);ctx.lineTo(mx,my+10);ctx.stroke();ctx.beginPath();ctx.arc(mx,my,6,0,7);ctx.stroke();
+        if(over){ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,640,400);ctx.fillStyle='#fff';ctx.font='bold 28px sans-serif';ctx.textAlign='center';ctx.fillText('时间到！得分 '+score,320,180);ctx.font='16px sans-serif';ctx.fillStyle='#8a94a6';ctx.fillText('点击任意处返回靶场菜单',320,220);
+          cv.onclick=()=>{cleanup();menu()}}
+        requestAnimationFrame(loop)
+      };
+      loop();
+    };
+    const close=()=>{G.modal=false;G.onKey=null;p.remove();HUD.show({hp:true,money:SV.d.parts||0})};
+    G.onKey=code=>{if(code==='Escape'){AU.uiBack();close()}};
+    menu();
+  },
   shopPanel(){
     if(SV.d.grenades==null)SV.d.grenades=3;
     const toast=(t,c)=>{const d=el(`<div style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:rgba(0,0,0,.88);border:1px solid ${c||'#ffd98a'};padding:8px 18px;font-size:13px;color:${c||'#ffd98a'};z-index:80;white-space:nowrap;border-radius:4px">${t}</div>`);p.appendChild(d);setTimeout(()=>d.remove(),1500)};
     const render=()=>{
       const parts=SV.d.parts||0;
-      let body=`<div style="margin-bottom:12px;color:#ffd98a;font-size:14px">零件余额：<b style="font-size:18px">${parts}</b>　|　手雷储备：<b>${SV.d.grenades}</b> <span style="opacity:.6;font-size:11px">（任务中携带）</span></div>`;
+      let body=`<div style="margin-bottom:12px;color:#ffd98a;font-size:14px">美元余额：<b style="font-size:18px">$${parts}</b>　|　手雷储备：<b>${SV.d.grenades}</b> <span style="opacity:.6;font-size:11px">（任务中携带）</span></div>`;
       body+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">';
-      for(let wp=0;wp<4;wp++){
+      for(let wp=0;wp<7;wp++){
         const d=WDEF[wp],lv=WLV(wp),cost=WUPCOST(wp),mods=WMODS(wp),slots=WSLOTS(lv);
         const maxed=lv>=5;
         body+=`<div class="card" data-wp="${wp}" style="padding:12px"><div style="display:flex;justify-content:space-between;align-items:center">
-          <b style="color:${['#8fd0ff','#ff8a5c','#c58bff','#7fe08a'][wp]}">${d.n}</b>
+          <b style="color:${['#8fd0ff','#ff8a5c','#c58bff','#7fe08a','#ffd24d','#5fd0ff','#ff9d3c'][wp]}">${WSTAT(wp).name}</b>
           <span style="color:#ffd24d">${'★'.repeat(lv)}${'☆'.repeat(5-lv)}</span></div>
           <div style="font-size:11px;opacity:.7;margin:4px 0">伤害 ${(WSTAT(wp).dmg).toFixed(0)} · 弹匣 ${WSTAT(wp).mag} · 改装槽 ${mods.length}/${slots}</div>`;
         // 升级
-        body+=`<button class="upg-btn" data-upg="${wp}" style="width:100%;margin:6px 0;padding:6px;${maxed?'opacity:.4':''}">${maxed?'已满级':`升级 Lv${lv}→${lv+1} · ${cost} 零件`}</button>`;
+        body+=`<button class="upg-btn" data-upg="${wp}" style="width:100%;margin:6px 0;padding:6px;${maxed?'opacity:.4':''}">${maxed?'已满级':`升级 Lv${lv}→${lv+1} · $${cost}`}</button>`;
         // 改装
         body+='<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">';
         for(const k in d.mods){
@@ -2605,14 +2946,14 @@ const ROAM={
       body+='</div>';
       // 买手雷
       body+=`<div style="margin-top:12px;padding:10px;background:rgba(0,0,0,.3);border-radius:6px;display:flex;justify-content:space-between;align-items:center">
-        <span>手雷 <span style="color:#c58bff">×${SV.d.grenades}</span> <span style="opacity:.5;font-size:11px">（上限 9）</span></span>
-        <button class="upg-btn" data-gren style="padding:6px 14px">买 1 颗 · 30 零件</button></div>`;
+        <span>${typeof ARMORY!=='undefined'?ARMORY.model('g').n:'手雷'} <span style="color:#c58bff">×${SV.d.grenades}</span> <span style="opacity:.5;font-size:11px">（上限 9）</span></span>
+        <button class="upg-btn" data-gren style="padding:6px 14px">买 1 颗 · $30</button></div>`;
       p.querySelector('.p-body').innerHTML=body;
       // 绑定
       p.querySelectorAll('[data-upg]').forEach(b=>b.onclick=()=>{
         const wp=+b.dataset.upg;const r=WUPGRADE(wp);
         if(r==='ok'){AU.uiSelect();toast(`${WDEF[wp].n} 升级成功！`,'#7fe08a')}
-        else if(r==='poor'){AU.empty();toast('零件不足','#ff4747')}
+        else if(r==='poor'){AU.empty();toast('钱不够','#ff4747')}
         else if(r==='max'){AU.empty();toast('已满级','#ffd24d')}
         render();
       });
@@ -2624,7 +2965,7 @@ const ROAM={
         render();
       });
       p.querySelector('[data-gren]').onclick=()=>{
-        if((SV.d.parts||0)<30){AU.empty();toast('零件不足','#ff4747');return}
+        if((SV.d.parts||0)<30){AU.empty();toast('钱不够','#ff4747');return}
         if(SV.d.grenades>=9){AU.empty();toast('手雷已满','#ffd24d');return}
         SV.d.parts-=30;SV.d.grenades++;SV.save();AU.uiSelect();toast('+1 手雷','#c58bff');render();
       };
