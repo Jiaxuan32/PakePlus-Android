@@ -1,6 +1,98 @@
 /* ================= engine.js 玩法引擎：过场/横版枪战/赛车/制作/潜行/挖掘 ================= */
 'use strict';
 
+/* ---------- 自动电影导播：16 种独立运镜，按场景情绪/动作选择 ----------
+   只输出镜头变换，不改剧情、台词与玩法判定。 */
+const CINE={
+  types:{
+    establish:1,dolly:1,shoulder:1,low:1,overhead:1,dutch:1,orbit:1,whip:1,
+    crash:1,macro:1,scope:1,crane:1,rack:1,drone:1,bullet:1,silhouette:1
+  },
+  sample(key,t){
+    const q=1-Math.exp(-t*1.8),d=Math.exp(-t*3),sn=(v,a=1)=>Math.sin(t*v)*a;
+    switch(key){
+      case 'establish':return{z:.88+.1*q,x:-28+22*q,y:18-18*q,tilt:0,dof:.1};
+      case 'dolly':return{z:1.05+.015*sn(.8),x:26*sn(.55),y:-4,tilt:0,dof:.25};
+      case 'shoulder':return{z:1.2+.025*q,x:26,y:-16,tilt:0,dof:.8};
+      case 'low':return{z:1.14+.04*q,x:-8,y:-54+12*q,tilt:-.025,dof:.5};
+      case 'overhead':return{z:.84+.05*q,x:0,y:62-12*q,tilt:0,dof:.75};
+      case 'dutch':return{z:1.08+.02*sn(1),x:8*sn(.8),y:-4,tilt:.085+.008*sn(.5),dof:.6};
+      case 'orbit':return{z:1.04+.025*sn(.7),x:44*sn(.6),y:8*sn(.45),tilt:.018*sn(.6),dof:.35};
+      case 'whip':return{z:1.12+.04*d,x:110*d,y:-8,tilt:.04*d,dof:.55};
+      case 'crash':return{z:1.16+.1*d,x:12*sn(31)*d,y:8*Math.cos(t*27)*d,tilt:.045*sn(23)*d,dof:.85};
+      case 'macro':return{z:1.6+.06*q,x:0,y:-24,tilt:0,dof:1};
+      case 'scope':return{z:1.3+.05*q,x:12*sn(.3),y:-10,tilt:0,dof:.9};
+      case 'crane':return{z:.92+.12*q,x:0,y:46-76*q,tilt:0,dof:.45};
+      case 'rack':return{z:1.1+.09*q,x:28*(1-q),y:-8,tilt:0,dof:.55+.35*Math.abs(sn(1.4))};
+      case 'drone':return{z:.8+.05*q,x:30*sn(.35),y:48+8*sn(.45),tilt:.01*sn(.4),dof:.3};
+      case 'bullet':return{z:1.22+.08*q,x:8*sn(.6),y:-14,tilt:-.012*sn(.5),dof:.8};
+      case 'silhouette':return{z:.86+.06*q,x:-18+18*q,y:12,tilt:0,dof:.15};
+      default:return{z:1,x:0,y:0,tilt:0,dof:0};
+    }
+  },
+  shot(sc,base){
+    const maps={
+      close:['macro','scope','rack','close'],wide:['establish','drone','crane','silhouette','wide'],
+      two:['dolly','orbit','two'],ots:['shoulder','scope','ots'],low:['low','crash','low'],
+      high:['overhead','crane','high'],top:['overhead','drone','top'],dutch:['dutch','whip','dutch'],
+      extreme:['macro','rack','extreme']
+    };
+    const list=maps[base]||(this.types[base]?[base]:['establish','dolly','two']);
+    const key=list[((sc.i||0)+(G.chapter||0))%list.length];
+    sc.cineType=this.types[key]?key:null;sc.cineT=0;sc.cineX=0;sc.cineY=0;
+    return this.types[key]?this.sample(key,0):(CUT.shots[key]||CUT.shots.close);
+  },
+  driveCombat(s,dt){
+    s.cineT=(s.cineT||0)+dt;s.cineHold=Math.max(0,(s.cineHold||0)-dt);
+    s.cineManualT=Math.max(0,(s.cineManualT||0)-dt);
+    const p=s.p;if(!p){s.cineFrame=null;return}
+    let forced=null;
+    if(s.death)forced='crash';
+    else if(s.exec)forced='macro';
+    else if(s.slowT>0||s.autoSlowT>0)forced='bullet';
+    else if(s.focusT>0)forced='crash';
+    let want=forced||s.cineKey||'establish',calm=false;
+    if(!forced&&s.cineManualT<=0){
+      if(p.aim)want='shoulder';
+      else if(!p.onG)want='crane';
+      else if(p.hp/p.pmax<.28)want='dutch';
+      else if(s.es.some(e=>e.boss&&!e.dead))want='low';
+      else if(s.es.filter(e=>!e.dead&&Math.abs(e.x-p.x)<430).length>=4)want='orbit';
+      else if(Math.abs(p.mvx)>300)want='dolly';
+      else if(s.cineHold<=0){
+        const seq=['establish','scope','silhouette','drone'];
+        want=seq[(s.cineCycle||0)%seq.length];s.cineCycle=(s.cineCycle||0)+1;calm=true;
+      }
+    }
+    if(want!==s.cineKey&&(forced||s.cineHold<=0||s.cineT>.75||!s.cineKey)){
+      s.cineKey=want;s.cineT=0;s.cineHold=forced?.55:(calm?5:1.5);
+    }
+    s.cineFrame=this.sample(s.cineKey||'establish',s.cineT);
+  },
+  driveRoam(s,dt){
+    if(s.inside){s.cineFrame=null;return}
+    s.cineT=(s.cineT||0)+dt;s.cineHold=Math.max(0,(s.cineHold||0)-dt);
+    s.cineManualT=Math.max(0,(s.cineManualT||0)-dt);
+    let want=s.cineKey||'establish',calm=false;
+    const walkSpd=Math.abs(s.p.x-(s._cinePX==null?s.p.x:s._cinePX))/Math.max(dt,.001);
+    s._cinePX=s.p.x;
+    if(s.cineManualT<=0){
+      if(s.wanted>0)want=s.driving?'whip':'dutch';
+      else if(s.driving)want=Math.abs(s.driving.vx||0)>300?'dolly':'drone';
+      else if(DLG.shown())want='shoulder';
+      else if(walkSpd>120)want='dolly';
+      else if(s.cineHold<=0){
+        const seq=['establish','silhouette','scope','drone','crane','orbit'];
+        want=seq[(s.cineCycle||0)%seq.length];s.cineCycle=(s.cineCycle||0)+1;calm=true;
+      }
+    }
+    if(want!==s.cineKey&&(s.cineHold<=0||s.cineT>.8||!s.cineKey)){
+      s.cineKey=want;s.cineT=0;s.cineHold=calm?7:2.2;
+    }
+    s.cineFrame=this.sample(s.cineKey||'establish',s.cineT);
+  }
+};
+
 /* ---------- 过场动画引擎（电影化：镜头语言 / 演员动作 / 转场 / 子弹时间 / 景深） ---------- */
 const CUT={
   tints:['rgba(255,140,70,.10)','rgba(120,200,150,.08)','rgba(120,160,255,.09)','rgba(180,140,255,.08)','rgba(255,200,90,.07)','rgba(140,220,170,.08)','rgba(255,120,120,.08)','rgba(120,140,200,.12)','rgba(255,90,110,.10)','rgba(255,180,90,.10)'],
@@ -9,12 +101,82 @@ const CUT={
     close:{z:1.4,y:-30,dof:1,s:'特写'},
     ots:{z:1.15,y:0,dof:.7,s:'肩越'},
     two:{z:1.06,y:0,dof:.2,s:'双人'},
+    medium:{z:1.0,y:-10,dof:.3,s:'中景'},
     wide:{z:.92,y:10,dof:0,s:'全景'},
     low:{z:1.1,y:-60,dof:.6,s:'仰拍'},
     high:{z:1.0,y:40,dof:.8,s:'俯拍'},
     dutch:{z:1.05,y:0,dof:.5,s:'荷兰角',tilt:.09},
     top:{z:.85,y:60,dof:.9,s:'顶视'},
     extreme:{z:1.7,y:-20,dof:1,s:'极近'}
+  },
+  // 命名背景场景：过场中可通过 {scene:'bar'} 切换环境，避免一直只有对话没场景
+  bgScenes:{
+    warehouse:(ctx,w,h)=>{
+      ctx.fillStyle='#1a1410';ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#241a13';for(let i=0;i<8;i++){ctx.fillRect(i*w/8,0,3,h)}
+      ctx.fillStyle='rgba(255,170,80,.12)';ctx.beginPath();ctx.arc(w*.7,h*.15,160,0,7);ctx.fill();
+      ctx.fillStyle='#110c08';ctx.fillRect(0,h*.78,w,h*.22);
+      ctx.strokeStyle='rgba(255,180,90,.08)';ctx.lineWidth=2;
+      for(let i=0;i<6;i++){ctx.beginPath();ctx.moveTo(i*w/6,0);ctx.lineTo(i*w/6+80,h*.78);ctx.stroke()}
+    },
+    warehouse_ext:(ctx,w,h)=>{
+      // 雨夜仓库外景：深蓝夜空 + 细雨 + 远处仓库剪影 + 钠灯
+      const sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#0a0e16');sky.addColorStop(.55,'#141b26');sky.addColorStop(1,'#0c1016');
+      ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
+      // 远处仓库剪影
+      ctx.fillStyle='#0a0d12';ctx.fillRect(0,h*.52,w,h*.26);
+      ctx.fillStyle='#070a0e';ctx.fillRect(w*.05,h*.4,w*.22,h*.38);ctx.fillRect(w*.3,h*.34,w*.3,h*.44);ctx.fillRect(w*.65,h*.46,w*.3,h*.32);
+      // 屋顶轮廓
+      ctx.fillStyle='#05070a';ctx.beginPath();ctx.moveTo(w*.3,h*.34);ctx.lineTo(w*.45,h*.26);ctx.lineTo(w*.6,h*.34);ctx.fill();
+      // 钠灯暖光
+      ctx.fillStyle='rgba(255,180,90,.18)';ctx.beginPath();ctx.arc(w*.18,h*.42,90,0,7);ctx.fill();
+      ctx.fillStyle='rgba(255,160,70,.22)';ctx.beginPath();ctx.arc(w*.78,h*.5,70,0,7);ctx.fill();
+      // 仓库窗户零星灯光
+      ctx.fillStyle='rgba(255,200,120,.5)';ctx.fillRect(w*.36,h*.42,8,10);ctx.fillRect(w*.42,h*.46,6,8);ctx.fillRect(w*.52,h*.4,7,9);
+      // 地面湿反射
+      ctx.fillStyle='#06080c';ctx.fillRect(0,h*.78,w,h*.22);
+      ctx.fillStyle='rgba(255,180,90,.06)';ctx.fillRect(0,h*.78,w,3);
+      // 雨丝
+      ctx.strokeStyle='rgba(180,210,255,.18)';ctx.lineWidth=1;
+      const t=performance.now()/1000;
+      for(let i=0;i<90;i++){const x=(i*53+t*600)%w,y=((i*97+t*900)%h);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-3,y+12);ctx.stroke()}
+    },
+    street:(ctx,w,h)=>{
+      const g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,'#2a3340');g.addColorStop(.6,'#3a4550');g.addColorStop(1,'#1c232b');
+      ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#3a4550';for(let i=0;i<5;i++){ctx.fillRect(i*w/5,h*.2,w/12,h*.6)}
+      ctx.fillStyle='#1c232b';ctx.fillRect(0,h*.78,w,h*.22);
+      ctx.fillStyle='rgba(255,220,140,.4)';for(let i=0;i<20;i++){ctx.fillRect(Math.random()*w,h*.3+Math.random()*h*.3,3,3)}
+      ctx.fillStyle='rgba(255,220,140,.08)';for(let i=0;i<4;i++){ctx.beginPath();ctx.arc(w*(.2+i*.2),h*.2,80,0,7);ctx.fill()}
+    },
+    bar:(ctx,w,h)=>{
+      ctx.fillStyle='#1a0f14';ctx.fillRect(0,0,w,h);
+      const g=ctx.createRadialGradient(w*.5,h*.4,40,w*.5,h*.4,w*.7);
+      g.addColorStop(0,'rgba(255,80,120,.22)');g.addColorStop(1,'rgba(80,30,50,0)');
+      ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#2a1a20';ctx.fillRect(0,h*.72,w,h*.28);
+      ctx.fillStyle='rgba(255,150,80,.18)';for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(w*(.25+i*.25),h*.1,40,0,7);ctx.fill()}
+    },
+    office:(ctx,w,h)=>{
+      ctx.fillStyle='#e8e4dc';ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#cfc9bd';ctx.fillRect(0,h*.7,w,h*.3);
+      ctx.fillStyle='#8a7a60';ctx.fillRect(w*.1,h*.3,w*.3,h*.4);
+      ctx.fillStyle='#b0a48a';ctx.fillRect(w*.15,h*.32,w*.2,h*.15);
+      ctx.fillStyle='rgba(255,255,255,.5)';for(let i=0;i<3;i++){ctx.fillRect(w*.6+i*60,h*.2,40,h*.5)}
+    },
+    rooftop:(ctx,w,h)=>{
+      const g=ctx.createLinearGradient(0,0,0,h);g.addColorStop(0,'#0c1830');g.addColorStop(.5,'#2a3a55');g.addColorStop(1,'#1a2538');
+      ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#f0e8c8';for(let i=0;i<30;i++){ctx.fillRect(Math.random()*w,Math.random()*h*.4,2,2)}
+      ctx.fillStyle='#2a3038';ctx.fillRect(0,h*.75,w,h*.25);
+      ctx.fillStyle='rgba(255,200,120,.1)';ctx.fillRect(0,h*.7,w,4);
+    },
+    subway:(ctx,w,h)=>{
+      ctx.fillStyle='#16181c';ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#23262c';ctx.fillRect(0,h*.6,w,h*.4);
+      ctx.fillStyle='rgba(120,180,255,.15)';for(let i=0;i<3;i++){ctx.fillRect(w*.15+i*w*.3,0,8,h)}
+      ctx.fillStyle='rgba(255,220,150,.12)';ctx.fillRect(0,h*.5,w,3);
+    }
   },
   run(script,drawFn,onEnd,opts={}){
     G.state='cut';
@@ -47,6 +209,11 @@ const CUT={
       sc.camT.y=lerp(sc.camT.y,ty,.05);
       sc.tx=lerp(sc.tx,sc.camT.x,.06);
       sc.ty=lerp(sc.ty,sc.camT.y,.06);
+      if(sc.cineType){
+        sc.cineT=(sc.cineT||0)+dt;
+        const cf=CINE.sample(sc.cineType,sc.cineT);
+        sc.cineX=cf.x;sc.cineY=cf.y;sc.camT.z=cf.z;sc.camT.tilt=cf.tilt;sc.camT.dof=cf.dof;
+      }else{sc.cineX=0;sc.cineY=0}
       const _zt=sc.camT.z,_dz=_zt-sc.zoom;
       sc.zoom=lerp(sc.zoom,_zt,_dz>0?.075:.045);
       sc.tilt=lerp(sc.tilt,sc.camT.tilt,.06);
@@ -105,9 +272,14 @@ const CUT={
     // 转场
     if(s.trans){sc.transType=s.trans;sc.trans=1;if(s.trans==='zoom')sc.punch=1;this.next(sc);return}
     // 场景切换（换背景）
-    if(s.scene){if(typeof s.scene==='function')sc.bgFn=s.scene;else if(s.scene==='black')sc.bgFn=()=>{ctx.fillStyle='#000';ctx.fillRect(0,0,W(),H())};this.next(sc);return}
+    if(s.scene){
+      if(typeof s.scene==='function')sc.bgFn=s.scene;
+      else if(s.scene==='black')sc.bgFn=()=>{ctx.fillStyle='#000';ctx.fillRect(0,0,W(),H())};
+      else if(CUT.bgScenes[s.scene]){const key=s.scene;sc.bgFn=(c,w,h)=>CUT.bgScenes[key](c,w,h)}
+      this.next(sc);return
+    }
     // 子弹时间
-    if(s.slow){sc.slow=s.slow;G.slow=.35;this.next(sc);return}
+    if(s.slow){sc.slow=s.slow;G.slow=.35;CINE.shot(sc,'bullet');this.next(sc);return}
     if(s.enter){this.ensureActor(sc,s.enter);const a=sc.actors[s.enter];
       if(s.x!=null)a.tx=W()*s.x; if(s.y!=null)a.ty=H()*s.y;
       a.act=s.act||'walk';a.actT=0;a.face=s.face||(a.tx<W()/2?1:-1);a.talpha=.92;
@@ -121,11 +293,11 @@ const CUT={
     if(s.exit){const a=sc.actors[s.exit];if(a){a.act=s.act||'walk';a.tx=a.x+(a.x<W()/2?-W()*.35:W()*.35);a.talpha=0;setTimeout(()=>{if(sc.actors[s.exit]===a)delete sc.actors[s.exit]},1000)}this.next(sc);return}
     if(s.center){const a=sc.actors[s.center];if(a)a.tx=W()*.5;this.next(sc);return}
     if(s.look){const a=sc.actors[s.look];if(a&&s.toward){const t=sc.actors[s.toward];if(t)a.face=t.x<a.x?-1:1}this.next(sc);return}
-    if(s.shake){G.setShake(s.shake);sc.shakeT=.4;sc.trauma=Math.min(1,(sc.trauma||0)+Math.min(.7,s.shake/16));this.next(sc);return}
+    if(s.shake){G.setShake(s.shake);sc.shakeT=.4;sc.trauma=Math.min(1,(sc.trauma||0)+Math.min(.7,s.shake/16));CINE.shot(sc,'crash');this.next(sc);return}
     if(s.burst){sc.burst={t:s.burst,life:.5};this.next(sc);return}
     if(s.flash){sc.flash=s.flash||.3;this.next(sc);return}
     // 镜头
-    if(s.shot){const sh=this.shots[s.shot]||this.shots.close;
+    if(s.shot){const sh=CINE.shot(sc,s.shot);
       sc.camT.z=sh.z;sc.camT.tilt=sh.tilt||0;sc.camT.dof=sh.dof;
       if(s.shotY!=null)sc.camT.y=s.shotY;
       this.next(sc);return}
@@ -141,9 +313,13 @@ const CUT={
       else if(a&&s.quiet){a.act='lean';a.actT=0;a.actLoop=true}
       else if(a&&Math.random()<.35){a.act='gesture';a.actT=0;a.actLoop=false}
       if(a&&s.face!=null)a.face=s.face;
-      // 镜头
-      const shot=this.shots[s.shot]||this.shots[sc.camT.z>1.2?'close':'two'];
-      sc.camT.z=s.shot?shot.z:lerp(sc.camT.z,shot.z,.0001);
+      // 镜头：未指定则自动轮换分镜（特写/肩越/双人/中景/全景），避免一直说话没运镜
+      const autoShots=['close','ots','two','medium','wide','low'];
+      sc._shotIdx=(sc._shotIdx||0)+1;
+      const shotKey=s.shot||autoShots[sc._shotIdx%autoShots.length];
+      const shot=CINE.shot(sc,shotKey);
+      sc.camT.z=shot.z;sc.camT.tilt=shot.tilt||0;sc.camT.dof=shot.dof||0;
+      if(s.shotY!=null)sc.camT.y=s.shotY;
       // 非说话者后退变暗 + 景深模糊
       for(const k in sc.actors){const aa=sc.actors[k];
         const isSpk=k===who||(s.say2&&k===s.say2[0]);
@@ -208,9 +384,9 @@ const CUT={
     ctx.translate(w/2+Math.sin(sc.t*1.7)*.9,h/2+Math.cos(sc.t*1.3)*.7);
     ctx.rotate(sc.tilt+Math.sin(sc.t*.55)*.0016);
     const _pz=1+(sc.punch||0)*.26;ctx.scale(sc.zoom*breathe*_pz,sc.zoom*breathe*_pz);
-    ctx.translate(-w/2-sc.tx,-h/2-sc.ty);
+    ctx.translate(-w/2-sc.tx-(sc.cineX||0),-h/2-sc.ty-(sc.cineY||0));
     // 背景
-    if(sc.bgFn)sc.bgFn(ctx,sc);
+    if(sc.bgFn)sc.bgFn(ctx,W(),H());
     else{ctx.fillStyle='#0d1210';ctx.fillRect(0,0,w,h)}
     // 章节色调
     ctx.fillStyle=this.tints[G.chapter||0]||'rgba(0,0,0,0)';ctx.fillRect(0,0,w,h);
@@ -397,7 +573,6 @@ const CUT={
     }
   }
 };
-function opts2name(sc,who,say){return null}
 
 /* ---------- 兼容层：旧版 drawActor 调用 → 横版精细小人 ---------- */
 function drawActor(x,y,o={}){
@@ -405,7 +580,7 @@ function drawActor(x,y,o={}){
   const face=(typeof f==='number'&&Math.abs(f)>.01)?(Math.cos(f)>=0?1:-1):1;
   const st=o.dead?'dead':(o.hostage?'idle':(o.moving?'run':'idle'));
   drawSide(x,y,{
-    c:o.c||'#4aa3ff',c2:o.c2,face,st,gun:!!o.gun,hair:o.hair,
+    c:o.c||'#4aa3ff',c2:o.c2,char:o.char,face,st,gun:!!o.gun,hair:o.hair,
     band:o.char==='jiaxuan'?'#c03030':null,
     ph:performance.now()/95,seed:(o.c||'x').length*3.1
   });
@@ -435,6 +610,8 @@ const SHOOT={
     G.state='play';HUD.hide();DLG.hideAll();
     document.querySelectorAll('#mmenu,#locplate,.panel').forEach(e=>e.remove());
     MENU.hide();
+    // 战斗段是章节首段，回到首段即整章重开，清除更靠后的检查点
+    if(typeof STORY!=='undefined')STORY.cp=null;
     const arena=cfg.arena||{x:0,y:0,w:2400,h:700};
     // 更宽的横向世界：真正需要卷轴移动
     const worldW=Math.max(Math.round(arena.w*2),3600);
@@ -444,14 +621,14 @@ const SHOOT={
     const s={
       cfg,onEnd,over:false,t:0,camX:0,hitStop:0,slowT:0,slowCd:0,fade:1,
       worldW,blood:cfg.blood||'#c03028',bgTime:0,surviveT:0,spawnT:1.6,
-      p:{x:p0,y:0,vy:0,vx:0,mvx:0,face:1,ph:0,hp:160,pmax:160,onG:true,jumps:0,
+      p:{x:p0,y:0,vy:0,vx:0,mvx:0,face:1,ph:0,hp:210,pmax:210,onG:true,jumps:0,
          shootCd:0,rollT:0,rollCd:0,rollDir:1,meleeT:0,meleeCd:0,inv:0,
          muzzle:0,state:'idle',combo:0,comboT:0,dead:false,
          meleeChain:0,meleeWin:0,slideT:0,slideCd:0,coyote:0,jbuf:0,
          kstreak:0,kstreakT:0,execT:0,airKickCd:0,
-         // 武器系统：0手枪 1霰弹 2冲锋 3刀；弹药/换弹/手雷
-         wp:0,ammo:[0,0,0,99],maxAmmo:[0,0,0,99],reloading:false,reloadT:0,
-         crouched:false,grenades:SV.d.grenades||3,grenCd:0,aim:false,
+         // 0手枪 1霰弹 2冲锋 3刀 4突击步枪 5狙击枪 6轻机枪
+         wp:0,ammo:[0,0,0,99,0,0,0],maxAmmo:[0,0,0,99,0,0,0],reloading:false,reloadT:0,
+         crouched:false,grenades:SV.d.grenades==null?3:SV.d.grenades,grenCd:0,aim:false,
          focus:100,focusMax:100,skillCd:0,inspectT:0,stumble:0,rageT:0,ghostT:0,
          tgun:1,tbody:0,tgrit:0,tfocus:0,tagility:0,tstealth:0,tcharm:0},
       plats:[],es:[],pk:[],bs:[],parts:[],floats:[],allies:[],props:[],
@@ -464,15 +641,15 @@ const SHOOT={
     };
     s.hasBoss=(cfg.enemies||[]).some(e=>e.boss);
     G.lastCaught=false;
-    // 天赋加成 + 关卡加长（默认多 50% 目标，配合三波增援与偷袭）
+    // 天赋加成（不再给目标数加成，敌人总量已封顶）
     TALENT.applyStats(s.p);
     s.p.pmax+=s.p.tbody;s.p.hp=s.p.pmax;
-    if(s.need>0&&cfg.long!==false)s.need+=Math.ceil(s.need*.5);
     if(cfg.vaultAt!=null)s.vault={x:MX(cfg.vaultAt),opened:false,busy:false};
     if(cfg.survive)cfg.noAutoWin=true; // 坚守关：倒计时结束才算赢
     // 按武器等级/改装装填弹匣
-    [0,1,2].forEach(i=>{const st=WSTAT(i);s.p.maxAmmo[i]=st.mag;s.p.ammo[i]=st.mag});
+    [0,1,2,4,5,6].forEach(i=>{const st=WSTAT(i);s.p.maxAmmo[i]=st.mag;s.p.ammo[i]=st.mag});
     s.p.maxAmmo[3]=99;s.p.ammo[3]=99;
+    if(cfg.wp!=null){s.p.wp=clamp(cfg.wp,0,6)}
     // 跑酷地形：高低错落的平台 + 断档，逼你跳、翻滚、二段跳
     const pn=Math.max(4,Math.round(worldW/470));
     let px0=arena.x*k+200;
@@ -483,14 +660,28 @@ const SHOOT={
       if(i%3===1)s.plats.push({x:px0+pw+64,yOff:yo-78,w:96,id:i+1});
       px0+=pw+(92+((i*29)%90));
     }
-    // 敌人映射（避免重叠）
-    const raw=(cfg.enemies||[]).map(e=>Object.assign({},e,{wx:MX(e.x)}));
+    // 敌人映射（避免重叠）；同屏杂兵总量封顶，只保留 BOSS
+    const CAP=7;
+    let raw=(cfg.enemies||[]).map(e=>Object.assign({},e,{wx:MX(e.x)}));
     raw.sort((a,b)=>a.wx-b.wx);
+    if(raw.length>CAP){
+      const boss=raw.filter(e=>e.boss),others=raw.filter(e=>!e.boss);
+      const room=Math.max(2,CAP-boss.length);
+      const picked=[],used=new Set();
+      for(let i=0;i<room&&others.length;i++){
+        let idx=Math.round(i*(others.length-1)/Math.max(1,room-1));
+        if(used.has(idx))idx=(idx+1)%others.length;
+        used.add(idx);picked.push(others[idx]);
+      }
+      raw=boss.concat(picked).sort((a,b)=>a.wx-b.wx);
+    }
     raw.forEach((e,i)=>{
       let wx=e.wx;
       for(const o of s.es){if(Math.abs(o.x-wx)<120)wx=o.x+130}
       this.addEnemy(s,e,i,wx);
     });
+    // 目标击杀数对齐实际人数，避免“永远打不完”
+    if(s.need>0)s.need=Math.min(s.need,s.es.length);
     // 拾取物
     (cfg.pickups||[]).forEach(pk=>s.pk.push({x:MX(pk.x),y:pk.yOff!=null?pk.yOff:-40,type:pk.type,taken:false,bob:rand(0,6)}));
     // 可破坏物：玻璃窗 / 木箱 / 爆炸油桶 / 招牌；油桶可连锁引爆并改变战局
@@ -512,8 +703,8 @@ const SHOOT={
     s.camX=clamp(p0-W()*.32,0,Math.max(0,worldW-W()));
     HUD.show({obj:cfg.obj,hp:true,cross:true,kill:s.need||undefined});
     AU.music('combat',true,.52);
-    HUD.keys('战斗操作',[['A / D','左右移动'],['C','切换电影视角'],['Q','角色技能 / 子弹时间'],['V','检视武器'],['E','保险箱互动'],['Shift','冲刺'],['空格','跳跃 / 二段跳'],['左键 / J','射击'],['右键','精确瞄准'],['F','近战连击'],['K','翻滚闪避'],['S','滑铲'],['R','换弹'],['G','手雷'],['1-4','切换武器'],['Ctrl','蹲下']]);
-    HUD.prompt('A/D 移动 · <b>Q 技能</b> · V 检视 · 左键射击 · 右键瞄准 · F 连击 · K 翻滚 · 1-4 切枪 · G 手雷');
+    HUD.keys('战斗操作',[['A / D','左右移动'],['C','切换电影视角'],['Q','角色技能 / 子弹时间'],['V','检视武器'],['E','保险箱互动'],['Shift','冲刺'],['空格','跳跃 / 二段跳'],['左键 / J','射击'],['右键','精确瞄准'],['F','近战连击'],['K','翻滚闪避'],['S','滑铲'],['R','换弹'],['G','手雷'],['1-7','切换武器'],['Ctrl','蹲下']]);
+    HUD.prompt('A/D 移动 · <b>Q 技能</b> · V 检视 · 左键射击 · 右键瞄准 · F 连击 · K 翻滚 · 1-7 切枪 · G 手雷');
     setTimeout(()=>HUD.clearPrompt(),6000);
     if(cfg.intro)DLG.say(cfg.intro[0],cfg.intro[1],{dur:2600});
     G.mode={s,
@@ -543,12 +734,15 @@ const SHOOT={
         if(c==='Digit2')this.switchWp(s,1);
         if(c==='Digit3')this.switchWp(s,2);
         if(c==='Digit4')this.switchWp(s,3);
+        if(c==='Digit5')this.switchWp(s,4);
+        if(c==='Digit6')this.switchWp(s,5);
+        if(c==='Digit7')this.switchWp(s,6);
         if(c==='KeyR')this.reload(s);
         if(c==='KeyG')this.throwGrenade(s);
         if(c==='KeyQ')this.useSkill(s);
         if(c==='KeyV')this.inspect(s);
         if(c==='KeyE')this.vaultUse(s);
-        if(c==='KeyC'){s.view=(s.view+1)%this.views.length;AU.uiSelect();
+        if(c==='KeyC'){s.view=(s.view+1)%this.views.length;s.cineManualT=6;AU.uiSelect();
           s.floats.push({x:s.p.x,y:-160,t:this.views[s.view].n,life:.7,c:'#8fd0ff'})}
       }
     };
@@ -564,7 +758,7 @@ const SHOOT={
       c:e.c||(types==='commander'?'#ffd24d':e.boss?'#ff7fb1':types==='dasher'?'#ffd24d':types==='shotgun'?'#ff8a5c':types==='grenadier'?'#c58bff':types==='sniper'?'#5fd0ff':types==='berserker'?'#ff3c3c':types==='shielded'?'#a0a0b0':types==='rusher'?'#ff6a5c':'#e0503c'),
       c2:e.c2,hair:e.hair,
       cd:rand(.6,1.6),dead:false,deadT:0,drop:e.drop,shootR:e.shootR||(types==='shotgun'?340:types==='sniper'?900:(types==='grenadier'||types==='commander')?560:460),
-      dmg:e.dmg||(types==='commander'?10:types==='shotgun'?5:types==='sniper'?18:types==='berserker'?10:7),hurtT:0,aggro:false,type:types,
+      dmg:e.dmg||(types==='commander'?8:types==='shotgun'?4:types==='sniper'?13:types==='berserker'?8:5),hurtT:0,aggro:false,type:types,
       jumpCd:rand(1,2.5),jumping:false,seed:i*2.3,
       dashT:0,dashCd:rand(1.5,3),dashDir:1,grenCd:rand(2,4),strafe:rand(0,6),strafeDir:1,
       shield:types==='shielded'});
@@ -592,9 +786,9 @@ const SHOOT={
     }
   },
   inspect(s){
-    const p=s.p;if(s.over||s.death||p.wp>3)return;
+    const p=s.p;if(s.over||s.death||p.wp===3)return;
     p.inspectT=1.15;AU.beep(520,.06,'triangle',.07);setTimeout(()=>AU.beep(880,.06,'triangle',.06),120);
-    s.floats.push({x:p.x,y:-165,t:({0:'手枪 · 检视',1:'霰弹枪 · 检视',2:'冲锋枪 · 检视'})[p.wp]||'检视',life:.9,c:'#d8c478'});
+    s.floats.push({x:p.x,y:-165,t:WSTAT(p.wp).name+' · 检视',life:.9,c:'#d8c478'});
   },
   vaultUse(s){
     const p=s.p;
@@ -607,7 +801,7 @@ const SHOOT={
       if(r.win){
         s.vault.opened=true;
         addParts(120);SV.save();
-        s.floats.push({x:s.vault.x,y:-160,t:'保险箱打开 · 零件 +120',life:2,c:'#7fe08a'});
+        s.floats.push({x:s.vault.x,y:-160,t:'保险箱打开 · +$120',life:2,c:'#7fe08a'});
         AU.ok();
       }else{s.floats.push({x:s.vault.x,y:-160,t:'锁死了，只能硬闯',life:1.6,c:'#ff6a5c'})}
       // 恢复战斗界面与循环
@@ -622,11 +816,12 @@ const SHOOT={
     if(c==='KeyF')this.melee(s);if(c==='KeyK')this.roll(s);if(c==='KeyS'||c==='ArrowDown')this.slide(s);
     if(c==='Digit1')this.switchWp(s,0);if(c==='Digit2')this.switchWp(s,1);
     if(c==='Digit3')this.switchWp(s,2);if(c==='Digit4')this.switchWp(s,3);
+    if(c==='Digit5')this.switchWp(s,4);if(c==='Digit6')this.switchWp(s,5);if(c==='Digit7')this.switchWp(s,6);
     if(c==='Space'||c==='KeyW'||c==='ArrowUp')s.p.jbuf=.12;
   },
-  switchWp(s,n){const p=s.p;if(p.wp===n||p.reloading&&p.wp===n)return;
+  switchWp(s,n){const p=s.p;if(n<0||n>6||p.wp===n||p.reloading&&p.wp===n)return;
     clearTimeout(p._rt);p.reloading=false;p.reloadT=0;p.wp=n;AU.uiSelect();
-    s.floats.push({x:p.x,y:-150,t:['手枪','霰弹枪','冲锋枪','刀'][n],life:.9,c:'#8fd0ff'})},
+    s.floats.push({x:p.x,y:-150,t:WSTAT(n).name,life:.9,c:'#8fd0ff'})},
   reload(s){const p=s.p;if(p.reloading||p.wp===3)return;
     const st=WSTAT(p.wp);
     if(p.ammo[p.wp]>=p.maxAmmo[p.wp])return;
@@ -636,10 +831,10 @@ const SHOOT={
       if(p.reloading&&p.wp===wp){p.ammo[wp]=p.maxAmmo[wp];p.reloading=false;p.reloadT=0}
     },st.rel*1000)},
   throwGrenade(s){const p=s.p;if(s.over||p.grenades<=0||p.grenCd>0)return;
-    p.grenCd=1;p.grenades--;AU.swing();
-    const gy=this.gy();
-    s.bs.push({x:p.x,y:gy+p.y-60,vx:p.face*380,vy:-300,friendly:false,life:3,gren:true,dmg:34,grav:1500,trail:[]});
-    s.floats.push({x:p.x,y:-150,t:'手雷×'+p.grenades,life:.8,c:'#c58bff'})},
+    p.grenCd=1;p.grenades--;AU.swing();SV.d.grenades=p.grenades;SV.save();
+    const gy=this.gy(),g=ARMORY.model('g'),sk=ARMORY.skin('g');
+    s.bs.push({x:p.x,y:gy+p.y-60,vx:p.face*380,vy:-300,friendly:true,life:g.life,gren:true,dmg:g.dmg,radius:g.radius,gtype:g.type,stun:g.stun||0,burnTime:g.burn||0,skin:sk,grav:1500,trail:[]});
+    s.floats.push({x:p.x,y:-150,t:g.n+' ×'+p.grenades,life:.8,c:sk.c})},
   abort(s){HUD.hide();HUD.clearPrompt();G.mode=null;G.state='menu';const cb=s.onEnd;cb&&cb({win:false,s})},
   jump(s){
     const p=s.p;if(s.over)return;
@@ -737,6 +932,7 @@ const SHOOT={
     const e=ex.e,p=s.p;
     if(success&&!e.dead){
       e.dead=true;e.deadT=0;s.kills++;HUD.kill(s.kills,s.need||s.es.length);
+      if(s.kills>=20)ach('redmist');
       p.kstreak++;p.kstreakT=2.6;
       s.hitStop=.28;G.setShake(12);
       s.floats.push({x:e.x,y:-180,t:'处刑!!!',life:1.6,c:'#ff3c3c'});
@@ -746,7 +942,7 @@ const SHOOT={
       this.autoSlow(s,e.boss?'boss':'normal');
     }else if(!e.dead){
       // 失败：敌人反击
-      p.inv=.4;p.hp-=18;HUD.hp(p.hp/p.pmax*100);redFlash();AU.hit();G.setShake(9);
+      p.inv=.4;p.hp-=12;HUD.hp(p.hp/p.pmax*100);redFlash();AU.hit();G.setShake(9);
       e.x=clamp(e.x+p.face*60,60,s.worldW-60);
       s.floats.push({x:p.x,y:-170,t:'处决失败!',life:1,c:'#ff8a5c'});
     }
@@ -773,7 +969,7 @@ const SHOOT={
     for(let i=0;i<48;i++){const a=rand(0,Math.PI*2),v=rand(90,520);
       s.parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-80,life:rand(.35,.95),c:i%3?'#ff7a3c':'#ffe08a',sz:rand(2,7),g:520})}
     for(const e of [...s.es])if(!e.dead){const d=Math.abs(e.x-x);if(d<235)this.dmgEnemy(s,e,92*(1-d/360),Math.sign(e.x-x)*620,d<80?'head':'body')}
-    if(p.inv<=0&&Math.abs(p.x-x)<145&&Math.abs(p.y)<130){p.inv=.55;p.hp-=26;HUD.hp(p.hp/p.pmax*100);redFlash();AU.hit();if(p.hp<=0){this.lose(s);return}}
+    if(p.inv<=0&&Math.abs(p.x-x)<145&&Math.abs(p.y)<130){p.inv=.55;p.hp-=16;HUD.hp(p.hp/p.pmax*100);redFlash();AU.hit();if(p.hp<=0){this.lose(s);return}}
     // 近距离油桶会被冲击波连锁引爆
     for(const o of s.props)if(o!==pr&&o.type==='barrel'&&!o.gone&&Math.abs(o.x-x)<185){o.hp=0;this.shatterProp(s,o)}
   },
@@ -801,7 +997,8 @@ const SHOOT={
     for(let i=0;i<8;i++)s.parts.push({x:e.x,y:e.y-rand(20,80),vx:rand(-170,170),vy:rand(-200,40),life:rand(.3,.6),c:s.blood,sz:rand(2,4),g:600});
     AU.hit();
     if(e.hp<=0&&!e.dead){
-      e.dead=true;e.deadT=0;s.kills++;HUD.kill(s.kills,s.need||s.es.length);G.setShake(8);
+      e.dead=true;e.deadT=0;s.kills++;HUD.kill(s.kills,s.need||s.es.length);
+      if(s.kills>=20)ach('redmist');G.setShake(8);
       s.p.focus=Math.min(s.p.focusMax,s.p.focus+(e.boss?30:7));
       s.hitStop=e.boss?.22:.09;AU.beep(140,.16,'sawtooth',.18);
       if(e.boss){s.hitStop=Math.max(s.hitStop,.3);AU.heart()}
@@ -858,9 +1055,19 @@ const SHOOT={
     if(s.over)return;s.over=true;s.p.dead=true;s.p.state='dead';HUD.hide();redFlash();AU.heart();
     G.setShake(12);
     for(let i=0;i<30;i++)s.parts.push({x:s.p.x,y:-rand(10,80),vx:rand(-240,240),vy:rand(-300,60),life:rand(.5,1.1),c:s.blood,sz:rand(2,5),g:700});
-    // GTA 式死亡演出：红闪 → 短暂正常 → 黑屏从中间晕染 → 死亡/被捕
+    // GTA 式死亡演出：红闪 → 黑白静止 → 死亡/death → 等待玩家点击/按键
     s.death={caught:!!s.cfg.busted,t:0};s.deathT=0;s.deathDone=false;
     G.lastCaught=!!s.cfg.busted;
+    // 等待玩家交互后才触发回调（画面冻结直到玩家操作）
+    const cb=s.onEnd;
+    const finish=()=>{if(s.deathDone)return;s.deathDone=true;
+      removeEventListener('keydown',G._deathKey);G._deathKey=null;
+      if(G._deathClick){document.removeEventListener('pointerdown',G._deathClick);G._deathClick=null}
+      G.mode=null;setTimeout(()=>cb&&cb({win:false,s,caught:s.death.caught,death:true}),200)};
+    G._deathKey=e=>{if(e.code==='KeyR'||e.code==='Enter'||e.code==='Space')finish()};
+    G._deathClick=()=>finish();
+    addEventListener('keydown',G._deathKey);
+    document.addEventListener('pointerdown',G._deathClick);
   },
   gy(){return H()*.8},
   // 当前目标的世界坐标（用于镜头外目标指引）
@@ -881,9 +1088,6 @@ const SHOOT={
     if(s.death){
       s.t+=dt;s.deathT+=dt;G.slow=1;
       this.updFx(s,dt);
-      if(s.deathT>2.75&&!s.deathDone){
-        s.deathDone=true;const cb=s.onEnd;G.mode=null;setTimeout(()=>cb&&cb({win:false,s,caught:s.death.caught}),260);
-      }
       return;
     }
     if(s.over){s.t+=dt;this.updFx(s,dt);return}
@@ -902,6 +1106,8 @@ const SHOOT={
     if(P.ghostT>0)P.ghostT-=dt;
     if(P.inspectT>0)P.inspectT-=dt;
     if(P.stumble>0)P.stumble-=dt;
+    // 自动电影导播：处决/慢镜/击杀/瞄准/跳跃/BOSS/混战分别选机位
+    CINE.driveCombat(s,dt);
     // 电影镜头冲击（击杀/爆炸/技能）与击杀特写计时
     if(s.punch>0)s.punch=Math.max(0,s.punch-dt*2.2);
     if(s.focusT>0)s.focusT=Math.max(0,s.focusT-dt);
@@ -955,8 +1161,8 @@ const SHOOT={
     // 输入
     const ax=IN.axis();
     // 滚轮切枪
-    if(IN.wheel){const d=Math.sign(IN.wheel);IN.wheel=0;this.switchWp(s,clamp(p.wp+d,0,3))}
-    p.aim=IN.rdown&&p.wp<3&&p.onG; // 右键精确瞄准
+    if(IN.wheel){const d=Math.sign(IN.wheel);IN.wheel=0;this.switchWp(s,(p.wp+d+7)%7)}
+    p.aim=IN.rdown&&p.wp!==3&&p.onG; // 右键精确瞄准
     let spd=(IN.keys.ShiftLeft?372:255)*(p.aim?.55:1); // Shift 冲刺 / 瞄准减速
     spd*=(1+p.tagility)*(p.ghostT>0?1.45:1)*(p.stumble>0?.42:1); // 灵活天赋 / 幽灵步 / 崴脚
     // 滑铲
@@ -1022,8 +1228,8 @@ const SHOOT={
     // 射击（按武器差异化）
     p.shootCd-=dt;p.muzzle=Math.max(0,p.muzzle-dt*6);
     // 空弹时按开火自动换弹（不用再手忙脚乱找 R）
-    if(IN.mdown&&!p.reloading&&p.wp<3&&p.ammo[p.wp]<=0)this.reload(s);
-    const wantsFire=(IN.mdown||IN.keys.KeyJ)&&p.rollT<=0&&!p.dead&&!p.reloading&&p.wp<3&&!s.exec;
+    if(IN.mdown&&!p.reloading&&p.wp!==3&&p.ammo[p.wp]<=0)this.reload(s);
+    const wantsFire=(IN.mdown||IN.keys.KeyJ)&&p.rollT<=0&&!p.dead&&!p.reloading&&p.wp!==3&&!s.exec;
     const spread=p.aim?.35:1; // 右键瞄准收束弹道
     if(wantsFire&&p.shootCd<=0){
       const wp=p.wp,ammo=p.ammo[wp];
@@ -1033,18 +1239,17 @@ const SHOOT={
       const bx=p.x+Math.cos(ang)*34, by=gy+p.y-52+Math.sin(ang)*34;
       const st=WSTAT(wp), sp=spread*st.spread;
       if(p.rageT>0){st.dmg*=1.35;st.cd*=.62} // 狂暴：更快更疼
-      if(wp===0){ // 手枪：单发
-        p.shootCd=st.cd;p.muzzle=1;AU.shot();G.setShake(3);
-        s.bs.push({x:bx,y:by,vx:Math.cos(ang)*1150,vy:Math.sin(ang)*1150,friendly:true,life:1,dmg:st.dmg,pierce:st.pierce,trail:[]});
-      }else if(wp===1){ // 霰弹：散射（弹丸数/收束随改装变化）
+      if(wp===1){ // 霰弹：真实型号的弹丸数、弹速和收束
         p.shootCd=st.cd;p.muzzle=1;AU.shotgun();G.setShake(7);
-        const n=st.pellets;
+        const n=st.pellets,vel=st.speed||760;
         for(let k=0;k<n;k++){const off=k-(n-1)/2;const a=ang+off*.09*sp;
-          s.bs.push({x:bx,y:by,vx:Math.cos(a)*760*st.range,vy:Math.sin(a)*760*st.range,friendly:true,life:.5*st.range,dmg:st.dmg,burn:st.burn,trail:[]});}
-      }else if(wp===2){ // 冲锋：连发
-        p.shootCd=st.cd;p.muzzle=1;AU.smg();G.setShake(2);
-        const a=ang+rand(-.04,.04)*sp;
-        s.bs.push({x:bx,y:by,vx:Math.cos(a)*1250,vy:Math.sin(a)*1250,friendly:true,life:.8,dmg:st.dmg,burn:st.burn,trail:[]});
+          s.bs.push({x:bx,y:by,vx:Math.cos(a)*vel*st.range,vy:Math.sin(a)*vel*st.range,friendly:true,life:.5*st.range,dmg:st.dmg,burn:st.burn,pierce:st.pierce,trail:[]});}
+      }else{ // 手枪 / 冲锋枪 / 突击步枪 / 狙击枪 / 轻机枪
+        p.shootCd=st.cd;p.muzzle=1;
+        if(wp===0)AU.shot();else AU.smg();G.setShake(wp===5?9:wp===6?3:wp===0?3:2);
+        const jitter=wp===5?.002:wp===0?.012:wp===4?.025:wp===6?.04:.04;
+        const a=ang+rand(-jitter,jitter)*sp,vel=st.speed||1200;
+        s.bs.push({x:bx,y:by,vx:Math.cos(a)*vel,vy:Math.sin(a)*vel,friendly:true,life:wp===5?1.4:wp===0?1:.85,dmg:st.dmg,burn:st.burn,pierce:st.pierce,big:wp===5,trail:[]});
       }
       for(let i=0;i<4;i++)s.parts.push({x:bx,y:by,vx:Math.cos(ang+rand(-.6,.6))*rand(140,320),vy:Math.sin(ang+rand(-.6,.6))*rand(140,320),life:.12,c:'#ffd77a',sz:rand(2,4),g:0});
     }
@@ -1103,7 +1308,7 @@ const SHOOT={
           if(Math.random()<.6)s.parts.push({x:e.x-e.dashDir*20,y:e.y-40,vx:-e.dashDir*rand(40,120),vy:rand(-40,20),life:.25,c:'#ffd24d',sz:rand(2,4),g:100});
           // 冲刺撞击
           if(p.inv<=0&&Math.abs(p.x-e.x)<44&&Math.abs(p.y-e.y)<90){
-            p.inv=.4;p.hp-=12;HUD.hp(p.hp/p.pmax*100);redFlash();AU.hit();G.setShake(9);
+            p.inv=.4;p.hp-=8;HUD.hp(p.hp/p.pmax*100);redFlash();AU.hit();G.setShake(9);
             p.combo=0;e.dashT=0;
             s.floats.push({x:p.x,y:-140,t:'被撞!',life:.8,c:'#ff6a5c'});
             if(p.hp<=0){this.lose(s);return}
@@ -1279,7 +1484,7 @@ const SHOOT={
     if(!s.reinforced&&s.need&&s.kills>=Math.ceil(s.need*.65)&&s.kills<s.need){
       s.reinforced=true;
       const rts=['dasher','shotgun','rusher'];
-      for(let i=0;i<2;i++){
+      for(let i=0;i<1;i++){
         const ty=rts[(i+irand(0,2))%3];
         s.es.push({x:clamp(p.x+760+i*240,160,s.worldW-90),y:0,vy:0,onG:true,face:-1,ph:rand(0,9),
           hp:ty==='shotgun'?40:ty==='dasher'?24:30,mhp:ty==='shotgun'?40:ty==='dasher'?24:30,
@@ -1295,7 +1500,7 @@ const SHOOT={
     // 第二波增援：把关卡体量拉长
     if(!s.wave2&&s.need&&s.kills>=Math.ceil(s.need*.85)&&s.kills<s.need){
       s.wave2=true;
-      const n=Math.max(3,Math.ceil(s.need*.16));
+      const n=Math.max(2,Math.ceil(s.need*.12));
       for(let i=0;i<n;i++){
         const side=Math.random()<.5?-1:1;
         const sx=clamp(p.x+side*(520+i*140),160,s.worldW-90);
@@ -1308,7 +1513,7 @@ const SHOOT={
     // 第三波增援：收尾硬仗，左右夹击 + 一名精英
     if(!s.wave3&&s.need&&s.kills>=Math.ceil(s.need*.93)&&s.kills<s.need){
       s.wave3=true;
-      const n=Math.max(4,Math.ceil(s.need*.2));
+      const n=Math.max(2,Math.ceil(s.need*.15));
       for(let i=0;i<n;i++){
         const side=i%2===0?-1:1;
         const sx=clamp(p.x+side*(420+Math.floor(i/2)*150),160,s.worldW-90);
@@ -1324,15 +1529,29 @@ const SHOOT={
       b.trail&&b.trail.push({x:b.x,y:b.y}),b.trail&&b.trail.length>7&&b.trail.shift();
       if(b.grav)b.vy+=b.grav*dt;
       b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;
-      // 手雷爆炸
+      // 手雷：玩家雷伤敌，敌方雷伤玩家；眩晕与燃烧使用各自范围效果
       if(b.gren){
         if(b.y>=gy-6||b.life<=0){
           b.gone=true;
-          G.setShake(11);AU.noise(.3,.4,150);
+          const radius=b.radius||130,fire=b.gtype==='fire',stun=b.gtype==='stun';
+          G.setShake(stun?6:11);AU.noise(.3,.4,stun?1600:150);
           s.punch=Math.min(1,(s.punch||0)+.5);
-          for(let i=0;i<30;i++){const a=rand(0,6.28);s.parts.push({x:b.x,y:b.y,vx:Math.cos(a)*rand(60,420),vy:Math.sin(a)*rand(60,420)-100,life:rand(.3,.7),c:i%2?'#ff8a5c':'#ffd24d',sz:rand(3,6),g:500})}
-          if(p.inv<=0&&dist(b.x,b.y,p.x,gy+p.y-50)<130){
-            p.inv=.5;p.hp-=b.dmg;HUD.hp(p.hp/p.pmax*100);redFlash();AU.hit();p.combo=0;
+          for(let i=0;i<30;i++){const a=rand(0,6.28);s.parts.push({x:b.x,y:b.y,vx:Math.cos(a)*rand(60,420),vy:Math.sin(a)*rand(60,420)-100,life:rand(.3,.7),c:stun?(i%2?'#8fd0ff':'#ffffff'):fire?(i%2?'#ff6a35':'#ffd24d'):(i%2?'#ff8a5c':'#ffd24d'),sz:rand(3,6),g:500})}
+          if(b.friendly){
+            for(const e of s.es){
+              if(e.dead)continue;
+              const ed=dist(b.x,b.y,e.x,gy+e.y-50);if(ed>=radius)continue;
+              const fall=1-ed/radius*.55;
+              if(b.dmg>0)this.dmgEnemy(s,e,b.dmg*fall,(e.x-b.x)*2,'body');
+              if(!e.dead&&stun)e.stunT=Math.max(e.stunT||0,(b.stun||3)*fall);
+              if(!e.dead&&fire){e.burnT=Math.max(e.burnT||0,b.burnTime||5);e.burnAcc=0}
+            }
+          }
+          const pd=dist(b.x,b.y,p.x,gy+p.y-50);
+          if(p.inv<=0&&pd<radius){
+            const fall=1-pd/radius*.55,selfK=b.friendly?.45:1,dmg=(b.dmg||0)*fall*selfK;
+            if(dmg>0){p.inv=.5;p.hp-=dmg;HUD.hp(p.hp/p.pmax*100);redFlash();AU.hit();p.combo=0}
+            if(stun)p.stumble=Math.max(p.stumble||0,(b.stun||3)*fall);
             if(p.hp<=0){this.lose(s);return}
           }
           continue;
@@ -1370,6 +1589,8 @@ const SHOOT={
             this.dmgEnemy(s,e,crit?bdmg*1.6:bdmg,b.vx,zone);
             if(b.burn&&!e.dead&&e.burnT<=0){e.burnT=2.5;e.burnAcc=0}
             if(zone==='head'){p.combo+=2;s.floats.push({x:e.x,y:-165,t:'爆头!',life:1,c:'#ff4747'});
+              if(p.wp===5)ach('headshot');
+              if(!p.aim)ach('noscope');
               for(let i=0;i<14;i++)s.parts.push({x:e.x,y:eTop+10,vx:rand(-200,200),vy:rand(-260,40),life:.5,c:'#ff6a5c',sz:rand(2,4),g:700})}
             else if(crit)s.floats.push({x:e.x,y:-150,t:'暴击!',life:1,c:'#ff6a5c'});
             if(!b.pierce)break;
@@ -1395,9 +1616,9 @@ const SHOOT={
           p.ammo[w]=Math.min(p.maxAmmo[w],p.ammo[w]+Math.ceil(p.maxAmmo[w]*.5));
           if(p.ammo[w]<0)p.ammo[w]=0;
         }
-        else if(pk.type==='grenade'){p.grenades=Math.min(9,p.grenades+1)}
+        else if(pk.type==='grenade'){p.grenades=Math.min(9,p.grenades+1);if(p.grenades>=9)ach('grenade9')}
         else if(pk.type==='parts'){addParts(8)}
-        s.floats.push({x:pk.x,y:-110,t:({milk:'限量威士忌 +1',cube:'银怀表！',hw:'钱袋 +1',yogurt:'私酒 +1',ammo:'弹药 +50%',grenade:'手雷 +1',parts:'零件 +8'})[pk.type]||'拾取',life:1.2,c:'#d8c478'});
+        s.floats.push({x:pk.x,y:-110,t:({milk:'限量威士忌 +1',cube:'银怀表！',hw:'钱袋 +1',yogurt:'私酒 +1',ammo:'弹药 +50%',grenade:'手雷 +1',parts:'+$8'})[pk.type]||'拾取',life:1.2,c:'#d8c478'});
         if(s.cfg.onPick)s.cfg.onPick(s,pk);
         this.checkWin(s);
       }
@@ -1414,8 +1635,8 @@ const SHOOT={
       const left=Math.max(0,(s.cfg.survive||0)-s.surviveT);
       HUD.obj(`${s.cfg.obj} · 剩余 <b>${Math.ceil(left)}</b> 秒`);
       s.spawnT-=dt;
-      if(s.spawnT<=0&&s.es.filter(e=>!e.dead).length<9){
-        s.spawnT=rand(3.2,5.0);
+      if(s.spawnT<=0&&s.es.filter(e=>!e.dead).length<5){
+        s.spawnT=rand(4.5,6.5);
         const side=Math.random()<.5?-1:1;
         const sx=clamp(p.x+side*rand(520,760),120,s.worldW-90);
         const tp=['rusher','dasher','thrower','shotgun','grenadier'][irand(0,4)];
@@ -1573,6 +1794,12 @@ const SHOOT={
       const want=clamp(s.focusX-W()*.5,0,Math.max(0,s.worldW-W()));
       camW=lerp(cam,want,.45*q);
       vzoom*=1+q*.16;
+    }
+    // 自动电影导播叠加在手动机位之上，保留玩家对画面的控制
+    if(s.cineFrame){
+      const cf=s.cineFrame;
+      vzoom=lerp(vzoom,cf.z,.42);vyoff+=cf.y*.48;vtilt+=cf.tilt*.72;
+      camW=clamp(camW+cf.x*.55,0,Math.max(0,s.worldW-W()));
     }
     // 手持呼吸感
     vtilt+=Math.sin(s.t*.7)*.0018;
@@ -1756,7 +1983,7 @@ const SHOOT={
     }
     // 队友
     for(const al of s.allies){
-      drawSide(al.x,gy,{c:CH[al.char].c,c2:CH[al.char].c2,h:94,face:al.face,st:'run',
+      drawSide(al.x,gy,{c:CH[al.char].c,c2:CH[al.char].c2,char:al.char,h:94,face:al.face,st:'run',
         gun:true,ph:al.ph,seed:al.i*3,muzzle:al.muzzle});
     }
     // 玩家
@@ -1772,23 +1999,23 @@ const SHOOT={
       // 冲刺残影
       if(p.state==='run'&&p.onG){
         ctx.globalAlpha=.13;
-        drawSide(p.x-p.face*22,gy+p.y,{c:pc.c,c2:pc.c2,h:100,face:p.face,st:'run',ph:p.ph-.1,seed:1.7,band});
+        drawSide(p.x-p.face*22,gy+p.y,{c:pc.c,c2:pc.c2,char:s.char,h:100,face:p.face,st:'run',ph:p.ph-.1,seed:1.7,band});
         ctx.globalAlpha=.07;
-        drawSide(p.x-p.face*40,gy+p.y,{c:pc.c,c2:pc.c2,h:100,face:p.face,st:'run',ph:p.ph-.2,seed:1.7,band});
+        drawSide(p.x-p.face*40,gy+p.y,{c:pc.c,c2:pc.c2,char:s.char,h:100,face:p.face,st:'run',ph:p.ph-.2,seed:1.7,band});
         ctx.globalAlpha=1;
       }
-      drawSide(p.x,gy+p.y,{c:pc.c,c2:pc.c2,h:100,face:p.face,st:p.state,
-        gun:p.wp<3,aim:this.aimAngle(s),ph:p.ph,seed:1.7,muzzle:p.muzzle,band,wp:p.wp,recoil:p.muzzle,
+      drawSide(p.x,gy+p.y,{c:pc.c,c2:pc.c2,char:s.char,h:100,face:p.face,st:p.state,
+        gun:true,aim:this.aimAngle(s),ph:p.ph,seed:1.7,muzzle:p.muzzle,band,wp:p.wp,recoil:p.muzzle,
         inspect:p.inspectT>0,
         reloadT:p.reloading?clamp(1-p.reloadT/1.6,0,1):0,meleeT:p.meleeT});
       // 检视武器：枪身抬起旋转，展示枪械细节
-      if(p.inspectT>0&&p.wp<3){
-        const q=1-p.inspectT/1.15;
+      if(p.inspectT>0&&p.wp!==3){
+        const q=1-p.inspectT/1.15,sk=ARMORY.skin(p.wp);
         const a=Math.sin(Math.min(1,q*1.6)*Math.PI)*1.2;
         ctx.save();ctx.translate(p.x+p.face*10,gy+p.y-58);ctx.rotate(p.face*(a-.2));
-        ctx.fillStyle='#2a2d33';ctx.fillRect(-p.face*8,-4,42*p.face,9);
-        ctx.fillStyle='#4a4f58';ctx.fillRect(p.face*14,-10,10,22);
-        ctx.fillStyle='#d8c478';ctx.fillRect(-p.face*8,-4,10,9);
+        ctx.fillStyle=sk.c2;ctx.fillRect(-p.face*8,-4,42*p.face,9);
+        ctx.fillStyle=sk.c;ctx.fillRect(p.face*14,-10,10,22);
+        ctx.fillStyle=sk.glow?'#fff0a0':'#d8c478';ctx.fillRect(-p.face*8,-4,10,9);
         ctx.restore();
       }
       // 近战挥砍（按连击段数变色变粗）
@@ -1803,7 +2030,7 @@ const SHOOT={
         ctx.shadowBlur=0;
         // 飞踢残影
         if(!p.onG){ctx.globalAlpha=.25;
-          drawSide(p.x-p.face*26,gy+p.y,{c:pc.c,c2:pc.c2,h:100,face:p.face,st:'kick',ph:p.ph,seed:1.7,band});
+          drawSide(p.x-p.face*26,gy+p.y,{c:pc.c,c2:pc.c2,char:s.char,h:100,face:p.face,st:'kick',ph:p.ph,seed:1.7,band});
           ctx.globalAlpha=1;}
       }
       // 滑铲尘雾
@@ -1821,8 +2048,8 @@ const SHOOT={
         ctx.lineTo(b.x,b.y);ctx.stroke();
       }
       if(b.gren){
-        ctx.fillStyle='#3a3f35';ctx.beginPath();ctx.arc(b.x,b.y,9,0,7);ctx.fill();
-        ctx.strokeStyle='#c58bff';ctx.lineWidth=2;ctx.stroke();
+        ctx.fillStyle=b.skin?b.skin.c2:'#3a3f35';ctx.beginPath();ctx.arc(b.x,b.y,9,0,7);ctx.fill();
+        ctx.strokeStyle=b.skin?b.skin.c:'#c58bff';ctx.lineWidth=2;ctx.stroke();
         if(Math.floor(s.t*10)%2){ctx.fillStyle='#ff6a5c';ctx.beginPath();ctx.arc(b.x+5,b.y-7,2.5,0,7);ctx.fill()}
         continue;
       }
@@ -2052,24 +2279,41 @@ const SHOOT={
       ctx.fillText('KILL STREAK  ×'+b.n,0,40);
       ctx.restore();
     }
-    // 死亡 / 被捕演出
+    // 死亡 / 被捕演出：红闪 → 画面静止变黑白 → 死亡/death 浮现 → 重新开始
     if(s.death){
       const t=s.deathT;
+      // 红闪
       if(t<.32){
         ctx.fillStyle=`rgba(190,10,10,${(1-t/.32)*.82})`;ctx.fillRect(0,0,w,h);
-      }else if(t<.5){
-        // 短暂恢复正常颜色
-      }else if(t<1.32){
-        const q=(t-.5)/.82;
-        ctx.fillStyle='#000';ctx.beginPath();ctx.arc(w/2,h*.52,q*Math.max(w,h)*.78,0,7);ctx.fill();
       }else{
-        ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);
+        // 黑白滤镜覆盖整个已绘制画面
+        ctx.save();
+        ctx.globalCompositeOperation='saturation';
+        ctx.fillStyle='rgba(128,128,128,1)';ctx.fillRect(0,0,w,h);
+        ctx.restore();
+        ctx.save();
+        ctx.globalCompositeOperation='luminosity';
+        ctx.drawImage(ctx.canvas,0,0);
+        ctx.restore();
+        // 暗角
+        const vg=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.2,w/2,h/2,Math.max(w,h)*.7);
+        vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.6)');
+        ctx.fillStyle=vg;ctx.fillRect(0,0,w,h);
+        // 死亡文字浮现
+        const fade=clamp((t-1.0)/1.4,0,1);
+        ctx.globalAlpha=fade;
         ctx.textAlign='center';
-        ctx.fillStyle=s.death.caught?'#4aa3ff':'#c03030';
-        ctx.font='900 clamp(48px,8vw,84px) "PingFang SC",sans-serif';
-        ctx.fillText(s.death.caught?'被 捕':'死 亡',w/2,h*.46);
-        ctx.fillStyle='rgba(255,255,255,.55)';ctx.font='700 14px "PingFang SC",sans-serif';
-        ctx.fillText(s.death.caught?'圣洛警局门口，你醒了过来':'圣洛医院门口，你醒了过来',w/2,h*.54);
+        ctx.fillStyle='#e8e8e8';
+        ctx.font='900 clamp(56px,10vw,110px) "PingFang SC",sans-serif';
+        ctx.shadowColor='rgba(0,0,0,.9)';ctx.shadowBlur=30;
+        ctx.fillText('死 亡',w/2,h*.44);
+        ctx.shadowBlur=0;
+        ctx.fillStyle='rgba(255,255,255,.35)';ctx.font='300 clamp(16px,2.4vw,28px) "Georgia",serif';
+        ctx.fillText('death',w/2,h*.52);
+        ctx.globalAlpha=clamp((t-2.0)/1.0,0,1);
+        ctx.fillStyle='rgba(255,255,255,.5)';ctx.font='400 13px "PingFang SC",sans-serif';
+        ctx.fillText('点击屏幕 或 按 R 重新开始',w/2,h*.62);
+        ctx.globalAlpha=1;
       }
     }
     HUD.radar(s);
@@ -2102,6 +2346,8 @@ const RACE={
   start(cfg,onEnd){
     G.state='play';HUD.hide();DLG.hideAll();
     const h=H();
+    // 阶段检查点：进入追逃/驾驶段即登记，失败只重跑本段而非整章
+    if(typeof STORY!=='undefined')STORY.cp=()=>RACE.start(cfg,onEnd);
     const s={cfg,onEnd,over:false,t:0,dist:0,goal:cfg.goal||2600,
       y:h*.52*.5,latv:0,drift:0,nitro:100,boost:1,speed:cfg.speed||420,hitN:0,maxHit:cfg.maxHit||3,
       obs:[],spawnT:.7,inv:0,chase:cfg.chase,finishT:0,lines:cfg.lines||[],offRoad:false,
@@ -2193,7 +2439,7 @@ const RACE={
   },
   end(s,win){
     if(s.over)return;s.over=true;HUD.hide();DLG.hideAll();
-    if(win){AU.ok();ach('race');if(s.cfg.ach)ach(s.cfg.ach)}else{AU.fail();AU.heart();redFlash()}
+    if(win){AU.ok();ach('race')}else{AU.fail();AU.heart();redFlash()}
     const cb=s.onEnd;G.mode=null;cb&&cb({win});
   },
   draw(s){
@@ -2302,6 +2548,8 @@ const CHASE={
   start(cfg,onEnd){
     G.state='play';HUD.hide();DLG.hideAll();
     document.querySelectorAll('#mmenu,.panel').forEach(e=>e.remove());
+    // 阶段检查点：进入追逃段即登记，失败只重跑本段而非整章
+    if(typeof STORY!=='undefined')STORY.cp=()=>CHASE.start(cfg,onEnd);
     const worldW=Math.max(cfg.dist||3400,3400);
     const obs=[];
     for(let x=680;x<worldW-420;x+=rand(360,520)){
@@ -2318,8 +2566,8 @@ const CHASE={
       doorT:0,siren:0,gunT:rand(1.0,1.8),nearT:0,alarm:0,flashT:0,heli:null,heliDone:false};
     HUD.show({obj:`${cfg.obj} · ${s.indoor?'冲出仓库':'甩开追兵'} <b>${Math.round(s.gap)}m</b>`});
     AU.music('chase',true,.6);
-    HUD.keys('追逃操作',[['A / D','跑动'],['Shift','冲刺'],['空格','跳跃'],['S','滑铲'],['左键 / J','回头射击'],['Esc','暂停']]);
-    HUD.prompt('A/D 跑 · <b>Shift</b> 冲刺 · <b>空格</b> 跳 · <b>S</b> 滑铲 · <b>左键/J</b> 反击追兵 · Esc 暂停');
+    HUD.keys('追逃操作',[['空格','跳跃'],['S','滑铲'],['Esc','暂停']]);
+    HUD.prompt('自动向前跑 · <b>空格</b> 跳过木箱 · <b>S</b> 滑过横杆 · Esc 暂停');
     G.mode={s,update:dt=>this.upd(s,dt),draw:()=>this.draw(s),
       onKey:c=>{
         if(c==='Escape'){s.paused=!s.paused;s.paused?AU.ui():AU.uiBack();return}
@@ -2349,9 +2597,9 @@ const CHASE={
     // 边跑边反击（鼠标按住或 J 点射，朝身后追兵射击）
     p.shootCd-=dt;p.muzzle=Math.max(0,p.muzzle-dt*6);
     if((IN.mdown)&&p.ammo>0&&p.slideT<=0)this.shootBack(s);
-    // 只允许向前跑（右侧），减速会拉近追兵
-    const fwd=Math.max(0,ax.x);
-    const spd=p.slideT>0?430:(sprint?368:232);
+    // 自动向前跑：玩家只需要跳/滑铲躲障碍
+    const fwd=1;
+    const spd=p.slideT>0?430:300;
     p.x=clamp(p.x+fwd*spd*dt,60,s.worldW-60);
     // 室内 → 室外：撞开仓库铁门，进入街区追逃
     if(s.indoor&&!s.breached&&p.x>=s.doorX){
@@ -2359,7 +2607,7 @@ const CHASE={
       G.setShake(11);AU.hit();s.flashT=.4;
       for(let i=0;i<18;i++)s.dust.push({x:s.doorX+rand(-40,40),y:-rand(20,140),vx:rand(-160,160),vy:rand(-260,-40),life:rand(.4,.8),c:'#cfd8c4',sz:rand(2,5),g:420});
       s.dust.push({x:p.x,y:-150,t:'冲出仓库！',life:1.2,c:'#ffe9a8'});
-      HUD.prompt('冲上街了！<b>Shift</b> 冲刺 · <b>空格</b> 跳 · <b>左键/J</b> 回头射击');
+      HUD.prompt('冲上街了！<b>空格</b> 跳木箱 · <b>S</b> 滑横杆');
     }
     // 跳跃
     p.vy+=2500*dt;p.y+=p.vy*dt;
@@ -2370,7 +2618,7 @@ const CHASE={
     p.ph+=dt*(p.slideT>0?1.6:(fwd>.1?(sprint?1.7:1.25):.5));
     if(p.onG&&fwd>.1&&Math.random()<.4)s.dust.push({x:p.x-p.face*10,y:0,vx:-p.face*rand(40,120),vy:-rand(10,50),life:.28,c:'#9fae94',sz:rand(1,3),g:200});
     // 追兵距离
-    const target=232; // 追兵速度
+    const target=196; // 追兵速度（低于玩家普通跑 252，稳健前进即可拉开）
     s.gap+=((fwd>0?spd:0)-target)*dt*.55;
     if(p.stumble>0){p.stumble-=dt;s.gap-=18*dt}
     s.gap=Math.max(0,Math.min(s.gap0+240,s.gap));
@@ -2386,36 +2634,17 @@ const CHASE={
         if(Math.random()<.55)s.dust.push({x:p.x+rand(-10,10),y:-rand(60,150),t:'子弹擦过！',life:.7,c:'#ff8a5c'});
       }
     }
-    // 直升机索降：室外段中途空降敌人（突发战斗，追兵增多）
-    if((!s.indoor||s.breached)&&!s.heliDone&&p.x>s.worldW*.4){
-      s.heliDone=true;s.heli={x:p.x+W()*.55,y:-180,t:0};
-      HUD.prompt('警用直升机！敌人索降 · <b>左键/J</b> 反击');
-      AU.eshot&&AU.eshot();
-    }
-    if(s.heli){
-      const hc=s.heli;hc.t+=dt;
-      hc.y=lerp(hc.y,120,.03);hc.x=lerp(hc.x,p.x+150,.02);
-      const dropAt=[1.6,2.6];
-      for(let di=0;di<2;di++){
-        if(hc.t>dropAt[di]&&!hc['d'+di]){
-          hc['d'+di]=true;s.pursuers++;s.gap=Math.max(60,s.gap-30);
-          s.dust.push({x:p.x,y:-160,t:'敌人索降！追击加强',life:1.4,c:'#ff6a5c'});
-          G.setShake(5);AU.eshot&&AU.eshot();
-        }
-      }
-      if(hc.t>7)s.heli=null;
-    }
     // 障碍
     for(const o of s.obs){
       if(o.hit)continue;
       if(Math.abs(o.x-p.x)<(o.w/2+18)){
         if(o.t==='bar'){
           if(p.slideT>0){o.hit=true;AU.beep(900,.05,'sine',.08);s.gap=Math.min(s.gap0+240,s.gap+26)}
-          else if(p.inv<=0){o.hit=true;p.inv=.6;p.stumble=.5;s.gap-=110;G.setShake(9);AU.hit();redFlash();
+          else if(p.inv<=0){o.hit=true;p.inv=.6;p.stumble=.5;s.gap-=64;G.setShake(9);AU.hit();redFlash();
             s.dust.push({x:p.x,y:-40,t:'撞到横杆!',life:.9,c:'#ff6a5c'})}
         }else{
           if(p.y<-42){o.hit=true;s.gap=Math.min(s.gap0+240,s.gap+20)}
-          else if(p.inv<=0){o.hit=true;p.inv=.6;p.stumble=.5;s.gap-=110;G.setShake(9);AU.hit();redFlash();
+          else if(p.inv<=0){o.hit=true;p.inv=.6;p.stumble=.5;s.gap-=64;G.setShake(9);AU.hit();redFlash();
             s.dust.push({x:p.x,y:-40,t:'撞到木箱!',life:.9,c:'#ff6a5c'})}
         }
       }
@@ -2435,8 +2664,9 @@ const CHASE={
       }
     }
     s.bs=s.bs.filter(b=>!b.gone);
-    if(s.gap<=42){this.end(s,false);return}
-    if(p.x>=s.goalX){this.end(s,true);return}
+    // 冲到出口即成功：优先判定，避免「已到出口却被追上」误判失败
+    if(p.x>=s.goalX-20){this.end(s,true);return}
+    if(s.gap<=30){this.end(s,false);return}
     HUD.obj(`${s.cfg.obj} · ${s.indoor&&!s.breached?'冲出仓库':'甩开追兵'} <b>${Math.round(s.gap)}m</b> · 追兵 <b>${s.pursuers}</b> · 弹药 <b>${p.ammo}</b>`);
     s.camX=lerp(s.camX,clamp(p.x-W()*.34,0,Math.max(0,s.worldW-W())),.1);
     for(const d of s.dust){d.x+=d.vx*dt;d.y+=d.vy*dt;d.vy+=(d.g||0)*dt;d.vx*=.97;d.life-=dt}
@@ -2565,10 +2795,11 @@ const CHASE={
     }
     // 玩家（可指定本章操作的角色）
     const p=s.p;
-    const pch=CH[s.cfg&&s.cfg.char]||CH[SV.d.char]||{c:'#4aa3ff',c2:'#2b6cb8'};
+    const pchar=(s.cfg&&s.cfg.char)||SV.d.char;
+    const pch=CH[pchar]||{c:'#4aa3ff',c2:'#2b6cb8'};
     if(!(p.inv>0&&Math.floor(s.t*24)%2)){
-      drawSide(p.x-cam,gy+p.y,{c:pch.c,c2:pch.c2,
-        h:100,face:1,st:p.state,ph:p.ph,seed:1.7,band:(s.cfg&&s.cfg.char||SV.d.char)==='jiaxuan'?'#c03030':null,gun:true,muzzle:p.muzzle});
+      drawSide(p.x-cam,gy+p.y,{c:pch.c,c2:pch.c2,char:pchar,
+        h:100,face:1,st:p.state,ph:p.ph,seed:1.7,band:pchar==='jiaxuan'?'#c03030':null,gun:true,muzzle:p.muzzle});
     }
     // 反击子弹
     for(const b of s.bs){
@@ -2781,8 +3012,8 @@ const SNEAK={
       alert:0,goalX:MX(cfg.goal?cfg.goal.x:arena.x+arena.w-100),worldW,dust:[]};
     HUD.show({obj:cfg.obj});
     AU.music('stealth',true,.5);
-    HUD.keys('潜行操作',[['A / D','移动'],['Shift','冲刺'],['空格','跳跃'],['K','翻滚'],['F','绕后暗杀'],['Esc','暂停']]);
-    HUD.prompt('A/D 移动 · 空格 跳 · 别进入红色视野 · <b>从背后按 F 无声暗杀</b> · Esc 暂停');
+    HUD.keys('潜入操作',[['A / D','移动'],['空格','跳跃'],['F','近身放倒'],['Esc','暂停']]);
+    HUD.prompt('A/D 移动 · 空格 跳 · 走到目标点 · <b>靠近守卫按 F 放倒</b> · Esc 暂停');
     G.mode={s,update:dt=>this.upd(s,dt),draw:()=>this.draw(s),
       onKey:c=>{
         if(c==='Escape'){s.paused=!s.paused;s.paused?AU.ui():AU.uiBack();return}
@@ -2791,18 +3022,14 @@ const SNEAK={
         if(c==='KeyF')this.takedown(s);
       }};
   },
-  /* 潜行暗杀：玩家在守卫背后（视野外）且距离<55时按F，无声击杀不触发警戒 */
+  /* 近身放倒：距离<55时按F，直接制伏，不做视线判定 */
   takedown(s){
     const p=s.p;
     for(const g of s.gs){
       if(g.dead)continue;
       const d=Math.abs(g.x-p.x);
       if(d>55)continue;
-      // 判断是否在背后：玩家方向与守卫朝向相反（夹角 > PI/2）
-      const dir=g.x<p.x?0:Math.PI;
-      let da=dir-g.a;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
-      if(Math.abs(da)<(g.fov||.5))continue; // 在正面视野内，不能暗杀
-      // 执行暗杀
+      // 执行放倒
       g.dead=true;
       AU.swing&&AU.swing();G.setShake(4);
       s.floats=s.floats||[];
@@ -2827,32 +3054,17 @@ const SNEAK={
     p.state=p.rollT>0?'roll':(!p.onG?(p.vy<0?'jump':'fall'):(Math.abs(ax.x)>.1?'run':'idle'));
     p.ph+=dt*(Math.abs(ax.x)>.1?1.2:.5);
     if(p.onG&&Math.abs(ax.x)>.1&&Math.random()<.3)s.dust.push({x:p.x,y:p.y,vx:-p.face*rand(20,60),vy:-rand(10,40),life:.3,c:'#a9b49e',sz:2});
-    // 守卫
-    let seen=false;
+    // 守卫照常巡逻，但不再有视野锥判定：这关就是走到目标点
     for(const g of s.gs){
       if(g.dead)continue;
       g.a+=(g.spd||.5)*dt*g.dir;
       if(g.a>g.a1){g.a=g.a1;g.dir=-1}
       if(g.a<g.a0){g.a=g.a0;g.dir=1}
-      const d=Math.abs(g.x-p.x);
-      if(d<(g.range||230)&&Math.abs(p.y)<120){
-        const dir=g.x<p.x?0:Math.PI;
-        let da=dir-g.a;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
-        if(Math.abs(da)<(g.fov||.5)){
-          seen=true;s.alert+=dt*(1.6-d/(g.range||230));
-          if(s.alert>=1){this.end(s,false);return}
-        }
-      }
     }
-    if(!seen)s.alert=Math.max(0,s.alert-dt*.55);
-    // 暗杀提示：背后可按F
+    // 暗杀提示：靠近即可按F
     let canKill=false;
-    for(const g of s.gs){if(g.dead)continue;
-      const d=Math.abs(g.x-p.x);if(d>55)continue;
-      const dir=g.x<p.x?0:Math.PI;let da=dir-g.a;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
-      if(Math.abs(da)>=(g.fov||.5)){canKill=true;break}
-    }
-    if(canKill&&!s._ck){HUD.prompt('按 <b>F</b> 无声暗杀');s._ck=true}
+    for(const g of s.gs){if(!g.dead&&Math.abs(g.x-p.x)<55){canKill=true;break}}
+    if(canKill&&!s._ck){HUD.prompt('按 <b>F</b> 放倒守卫');s._ck=true}
     else if(!canKill&&s._ck){HUD.clearPrompt();s._ck=false}
     if(Math.abs(p.x-s.goalX)<50)this.end(s,true);
     for(const d of s.dust){d.x+=d.vx*dt;d.y+=d.vy*dt;d.vy+=200*dt;d.life-=dt}
@@ -2901,15 +3113,6 @@ const SNEAK={
         continue;
       }
       ctx.save();ctx.translate(g.x,gy);ctx.scale(g.x<s.p.x?1:-1,1);
-      // 视野锥
-      const inView=s.alert>0;
-      ctx.save();ctx.rotate(0);
-      const gr=ctx.createLinearGradient(0,-60,0,0);
-      gr.addColorStop(0,'rgba(255,71,71,0)');gr.addColorStop(1,`rgba(255,71,71,${.06+s.alert*.3})`);
-      ctx.fillStyle=gr;
-      ctx.beginPath();ctx.moveTo(0,-52);
-      ctx.arc(0,-52,g.range||230,-.5,.5);ctx.closePath();ctx.fill();
-      ctx.restore();
       drawSide(0,0,{c:'#2b2b2b',c2:'#111',h:92,face:1,st:'idle',hair:'#000',seed:g.seed});
       ctx.restore();
       ctx.fillStyle='#ff6a5c';ctx.font='700 11px sans-serif';ctx.textAlign='center';
@@ -2941,17 +3144,9 @@ const SNEAK={
     }ctx.globalAlpha=1}
     // 玩家
     const p=s.p,pc=CH[SV.d.char];
-    drawSide(p.x,gy+p.y,{c:pc.c,c2:pc.c2,h:88,face:p.face,st:p.state,ph:p.ph,seed:2.4,
+    drawSide(p.x,gy+p.y,{c:pc.c,c2:pc.c2,char:SV.d.char,h:88,face:p.face,st:p.state,ph:p.ph,seed:2.4,
       band:SV.d.char==='jiaxuan'?'#c03030':null});
     ctx.restore();
-    // 警戒条
-    if(s.alert>0){
-      ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(w/2-140,h*.09,280,14);
-      ctx.fillStyle=s.alert>.6?'#ff4747':'#ffb347';
-      ctx.fillRect(w/2-138,h*.09+2,276*clamp(s.alert,0,1),10);
-      ctx.fillStyle='#fff';ctx.font='900 12px "PingFang SC",sans-serif';ctx.textAlign='center';
-      ctx.fillText('⚠ 正被注视！离开视野',w/2,h*.09-8);
-    }
     const vg=ctx.createRadialGradient(w/2,h/2,h*.32,w/2,h/2,h*.9);
     vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.6)');
     ctx.fillStyle=vg;ctx.fillRect(0,0,w,h);
@@ -3020,7 +3215,7 @@ const DIG={
         // 挖土的人
         const pc=CH[SV.d.char];
         const swing=Math.floor(s.t*4)%2===0;
-        drawSide(w/2-190,h*.8,{c:pc.c,c2:pc.c2,h:96,face:1,st:'atk',ph:s.t*2,seed:3.2,
+        drawSide(w/2-190,h*.8,{c:pc.c,c2:pc.c2,char:SV.d.char,h:96,face:1,st:'atk',ph:s.t*2,seed:3.2,
           band:SV.d.char==='jiaxuan'?'#c03030':null});
         // 铲子
         ctx.save();ctx.translate(w/2-150,h*.8-64);ctx.rotate(swing?-.5:.3);
@@ -3415,7 +3610,7 @@ const PARKOUR={
     const p=s.p;
     const st=p.state;
     if(st==='slide'){ctx.save();ctx.globalAlpha=.95}
-    drawSide(p.x,gy+p.y,{c:CH[SV.d.char].c,c2:CH[SV.d.char].c2,h:100,face:1,st,ph:p.ph,seed:2.1,
+    drawSide(p.x,gy+p.y,{c:CH[SV.d.char].c,c2:CH[SV.d.char].c2,char:SV.d.char,h:100,face:1,st,ph:p.ph,seed:2.1,
       band:SV.d.char==='jiaxuan'?'#c03030':null,gun:false});
     if(st==='slide')ctx.restore();
     // 粒子
