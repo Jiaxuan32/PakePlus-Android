@@ -26,29 +26,29 @@ const STORY={
     {no:'一幕·终',n:'暗号',d:'保险库里的限量威士忌',loc:'storage',run:d=>M.heist1(d),
      brief:'杨嘉凯手头紧，急着弄钱平事，找上了算盘精朱子轩。\n朱子轩连图纸都画好了：地下保险库最里面，锁着一批限量威士忌，黑市上能翻三倍。\n\n于是三个人第一次凑成一队：杨嘉凯、朱子轩，还有被硬拉来的刘鑫博。',
      cast:[['杨嘉凯','主角 · 你'],['朱子轩','军师 · 只算钱不算命'],['刘鑫博','临时入伙'],['安保','领工资的看门人']],
-     obj:'搬走 4 箱限量威士忌，放倒 16 名安保，然后带货冲出去。',
+     obj:'搬走 4 箱限量威士忌，清掉拦路的安保，然后带货冲出去。',
      tip:'这一章你演杨嘉凯。先抢箱子，别被人围死。\n得手后警报会响，立刻转入追逃：Shift 冲刺、S 滑铲、J 或按住左键反击。',
      recap:'买卖成了。杨嘉凯抢过广播喇叭喊出那句「你怎么不把那晚的事一起忘了」——全城只有范家轩听得懂。九年后，两条线撞上了。'},
 
-    {no:'二幕',n:'盯梢',d:'躲开乌鸡的视线',loc:'playground',run:d=>M.sneakRun(d),
+    {no:'二幕',n:'盯梢',d:'被乌鸡认出来就得跑',loc:'playground',run:d=>M.sneakRun(d),
      brief:'重逢之后，三个人正式搭伙。可警局分局的乌鸡已经把他们记在了本子上。\n\n篮球场这边，乌鸡带着人来回晃，眼睛扫过每一张脸。\n只要被认出来，保险库那票就得翻车，所有计划一夜作废。',
      cast:[['范家轩','主角 · 你'],['刘鑫博','装病开溜'],['杨嘉凯','打掩护'],['乌鸡','分局队长 · 敌人']],
-     obj:'避开乌鸡与巡逻的视线，摸到篮球场另一头的配电房。被盯上就得跑。',
-     tip:'潜行关：红色扇形是守卫视野，绕背走。\n躲在货箱后面能挡视线。被发现不算输，但会直接转成追逃。',
+     obj:'乌鸡当场认出了你们——跑，甩开他们。',
+     tip:'追逃关：角色自动向前跑。\n空格跳过木箱，S 滑过横杆，到出口就算过。',
      recap:'他们甩掉了乌鸡。可乌鸡已经把这几个人的脸记住了——被拿捏，只是早晚的事。'},
 
     {no:'三幕·上',n:'试活',d:'朱子轩的三单小活',loc:'storage',run:d=>M.errands(d),
      brief:'朱子轩得先看看这三个人到底能不能用，于是甩了三单小活。\n\n一是把被扣下的一批货拿回来，二是把一箱「资料」运去后街，三是摸清保险库的换班时间。\n每一单都不难，可每一单都在踩他们的底线。',
      cast:[['朱子轩','派活的人'],['刘鑫博','主角 · 你'],['范家轩','队友'],['安保','巡逻']],
-     obj:'依次完成：开枪取回货 → 开车运货 → 潜行摸清换班表。',
-     tip:'三段连着来：射击段省着点子弹；开车段 W/S 变道；潜行段别踩进视野扇形。',
+     obj:'依次完成：开枪取回货 → 开车运货 → 潜入摸清换班表。',
+     tip:'三段连着来：射击段省着点子弹；开车段 W/S 变道；潜入段走到目标点就过。',
      recap:'三单全收。朱子轩认了这支队伍，也把真正的目标摆上台面：保险库最里面那块银怀表。'},
 
     {no:'三幕·下',n:'物归原主',d:'夺回银怀表',loc:'storage',run:d=>M.heist2(d),
      brief:'九年前被扣下的银怀表，一直压在地下保险库最深处。范家轩等了九年。\n\n朱子轩定了方案：今晚动手。你可以摸黑潜进去，也可以直接砸门。\n不管走哪条路，乌鸡都会在最后堵住你。',
      cast:[['范家轩','主角 · 你'],['朱子轩','定方案的'],['杨嘉凯','火力'],['刘鑫博','接应'],['乌鸡','要挟者']],
      obj:'潜进去或硬砸保险库，把银怀表拿回来；得手后带着它冲出去。',
-     tip:'潜行稳但慢；硬闯快但人多。\n拿到表后必然触发追逃，盯住身后那条距离条。',
+     tip:'潜入稳但慢；硬闯快但人多。\n拿到表后必然触发追逃，自动向前跑，空格跳、S 滑。',
      recap:'表回到了范家轩手里。可乌鸡撞破了他们，把九年前那晚当筹码：替他办事，否则全抖出去。'},
 
     {no:'四幕',n:'坟里埋的是谁',d:'九年前的烂账',loc:'grave',run:d=>M.grave(d),
@@ -73,6 +73,7 @@ const STORY={
      recap:''}
   ],
   start(i,roamX){
+    this.cp=null; // 整章重开，清空阶段检查点
     // 主线门槛：进入本章前必须先完成对应支线（沿用现有支线解锁顺序）
     const gate=this.needSideFor(i);
     if(gate!=null){this.gatePanel(i,gate,roamX);return}
@@ -161,12 +162,30 @@ const STORY={
       setTimeout(()=>HUD.clearPrompt(),3200);
     }else ROAM.start(ret?ret.x:undefined);
   },
-  done(win){
-    if(!win){G.slow=1;G.mode=null;this.failScreen();return}
+  done(res){
+    const win=typeof res==='boolean'?res:res&&res.win;
+    if(!win){
+      G.slow=1;G.mode=null;
+      // 死亡：死亡画面已展示，直接重开本章
+      if(res&&res.death){const cur=this.cur,rx=this.roamReturn&&this.roamReturn.x;
+        setTimeout(()=>STORY.start(cur,rx),300);return}
+      // 任务失败（非死亡）：单层失败界面，支持从检查点续玩（不必重打前面的战斗）
+      missionEnd(false,null,{
+        hasCp:!!this.cp,
+        retry:()=>{const f=this.cp;this.cp=null;
+          if(f)f();else STORY.start(this.cur,this.roamReturn&&this.roamReturn.x)},
+        menu:()=>{this.cp=null;this.roamReturn=null;MENU.show()},
+        roam:()=>{const r=this.roamReturn;this.cp=null;this.roamReturn=null;
+          if(r)this.returnToRoam(r,false);else ROAM.start(G.lastCaught?1430:9360)}
+      });
+      return;
+    }
+    this.cp=null; // 本章成功，清检查点
     if(this.roamReturn&&this.cur<this.chapters.length-1){
       const ret=this.roamReturn,cur=this.chapters[this.cur];
       missionEnd(true,()=>{
         SV.d.unlocked=Math.max(SV.d.unlocked,this.cur+1);SV.save();
+        if(SV.d.unlocked>=this.chapters.length)ach('allclear');
         const sc=[{say:['','—— 本章结束 ——'],dur:1.4}];
         if(cur.recap)sc.push({say:['',cur.recap],dur:5.2});
         sc.push({say:['','—— 回到圣洛 · 下一章已可在街头触发 ——'],dur:2});
@@ -177,6 +196,8 @@ const STORY={
     this.roamReturn=null;
     missionEnd(true,()=>{
       SV.d.unlocked=Math.max(SV.d.unlocked,this.cur+1);SV.save();
+      // 全章节解锁闭环
+      if(SV.d.unlocked>=this.chapters.length)ach('allclear');
       const cur=this.chapters[this.cur];
       if(this.cur+1<this.chapters.length){
         const nx=this.chapters[this.cur+1];
@@ -192,36 +213,6 @@ const STORY={
           ()=>STORY.start(this.cur+1));
       }
     });
-  },
-  /* 任务失败 · 重试（GTA 式检查点重开） */
-  failScreen(){
-    DLG.hideAll();HUD.hide();redFlash();AU.fail();
-    const c=this.chapters[this.cur];
-    document.querySelectorAll('#failscr').forEach(e=>e.remove());
-    const d=el(`<div id="failscr" class="panel" style="width:min(540px,92vw);text-align:center;top:24%;transform:translate(-50%,0)">
-      <div class="p-head"><div class="p-title" style="color:#ff6a5c;font-size:20px">任 务 失 败</div></div>
-      <div class="p-body">
-        <div style="font-size:13px;color:#c9c2b2;margin:4px 0 18px">${esc(c.no+' · '+c.n)}</div>
-        <div style="display:flex;gap:10px">
-          <div class="btn" data-a="retry" style="flex:1">重新开始 <span style="opacity:.45">R</span></div>
-          <div class="btn ghost" data-a="menu" style="flex:1">返回菜单 <span style="opacity:.45">Esc</span></div>
-        </div>
-        <div class="btn ghost" data-a="roam" style="margin-top:10px">${G.lastCaught?'在警局门口醒来':'在医院门口醒来'} <span style="opacity:.45">H</span></div>
-      </div></div>`);
-    $('#ui').appendChild(d);
-    G.modal=true;
-    const go=retry=>{G.modal=false;G.onKey=null;d.remove();
-      if(retry)STORY.start(this.cur,this.roamReturn&&this.roamReturn.x);else{this.roamReturn=null;MENU.show()}};
-    const goRoam=()=>{G.modal=false;G.onKey=null;d.remove();HUD.hide();
-      if(this.roamReturn)this.returnToRoam(this.roamReturn,false);else ROAM.start(G.lastCaught?1430:9360)};
-    d.querySelector('[data-a=retry]').onclick=()=>{AU.uiSelect();go(true)};
-    d.querySelector('[data-a=menu]').onclick=()=>{AU.uiBack();go(false)};
-    d.querySelector('[data-a=roam]').onclick=()=>{AU.uiSelect();goRoam()};
-    G.onKey=code=>{
-      if(code==='KeyR'||code==='Enter'||code==='Space')go(true);
-      if(code==='Escape'||code==='Backspace')go(false);
-      if(code==='KeyH')goRoam();
-    };
   },
   /* 对话选择 */
   askChoice(q,opts){
@@ -277,48 +268,51 @@ function rainScene(bodyChar,bloodC,dur,onEnd){
     {t:38,en:'Goodbye…',cn:'再见了……'}
   ];
   LYRIC.start(g2b);
+  fadeFromBlack(1200);
   G.mode={update:dt=>{
     const t=(performance.now()-t0)/1000;
     for(const r of rain){r.y+=r.v*dt;r.x-=r.v*dt*.2;if(r.y>H()){r.y=rand(-60,0);r.x=rand(0,W()+200)}}
     if(t>5&&!creditsOn){creditsOn=true;
       CREDITS.start([
-        {big:'明智之举'.replace('明智之举',bodyChar==='jiaxuan'?'明智之举':'因果循环')},
+        {big:bodyChar==='jiaxuan'?'明智之举':'因果循环'},
         {line:'—— 天生杀手 · 结局 ——'},
-        {role:'领衔主演',name:'范家轩 · 杨嘉凯 · 刘鑫博'},
-        {role:'总策划',name:'朱子轩'},
-        {role:'特别出演',name:'乌鸡 · 任为华 · 老温'},
-        {role:'音乐',name:'Green to Blue'},
+        ...CREDITS_TEAM,
+        {big:'谢 幕'},
         {line:'有些人走了，就再也回不来。'},
         {line:'圣洛照旧喧闹，只是少了一个人。'},
-        {big:'天生杀手'}
-      ],34);}
-    if(t>dur){G.mode=null;LYRIC.stop();onEnd&&onEnd()}
+        {line:'那晚的雨，下了整整九年。'},
+        {line:'有人替他把账结了，有人替他把路走完。'},
+        {line:'献给每一个在雨夜里撑过的人。'},
+        {big:'天生杀手'},
+        {line:'感谢游玩 · BORN TO BE'}
+      ],['rainCity','neonStreet','rooftop','ocean'],()=>{G.mode=null;LYRIC.stop();onEnd&&onEnd()});}
   },draw:()=>{
     const w=W(),h=H(),t=(performance.now()-t0)/1000;
-    // 极缓慢推镜，避免静止画面死板
     const cam=1.015+Math.sin(t*.12)*.008;
     ctx.save();
     ctx.translate(w/2,h*.6);ctx.scale(cam,cam);ctx.translate(-w/2,-h*.6);
-    const sky=ctx.createLinearGradient(0,0,0,h);
-    sky.addColorStop(0,'#070b12');sky.addColorStop(.55,'#0d141d');sky.addColorStop(1,'#06080b');
-    ctx.fillStyle=sky;ctx.fillRect(-40,-40,w+80,h+80);
-    // 远处城市剪影 + 窗灯散景
-    ctx.fillStyle='#0a0f16';
-    for(let i=0;i<14;i++){
-      const bw=w/14,bx=i*bw,bh=h*(.08+((i*37)%5)*.03);
-      ctx.fillRect(bx,h*.62-bh,bw+1,bh);
+    // 字幕期间使用多背景轮播（GTA5 式），前 5 秒保留雨夜叙事
+    if(creditsOn){CREDITS.drawBg(ctx,w,h,t)}
+    else{
+      const sky=ctx.createLinearGradient(0,0,0,h);
+      sky.addColorStop(0,'#070b12');sky.addColorStop(.55,'#0d141d');sky.addColorStop(1,'#06080b');
+      ctx.fillStyle=sky;ctx.fillRect(-40,-40,w+80,h+80);
+      ctx.fillStyle='#0a0f16';
+      for(let i=0;i<14;i++){
+        const bw=w/14,bx=i*bw,bh=h*(.08+((i*37)%5)*.03);
+        ctx.fillRect(bx,h*.62-bh,bw+1,bh);
+      }
+      for(let i=0;i<70;i++){
+        const bx=(i*97)%w,by=h*.46+((i*41)%(h*.15));
+        ctx.fillStyle=i%4?'rgba(255,190,110,.28)':'rgba(130,190,255,.25)';
+        ctx.fillRect(bx,by,2,2);
+      }
+      ctx.fillStyle='#0b1119';ctx.fillRect(-40,h*.62,w+80,h*.4);
+      ctx.fillStyle='rgba(255,140,180,.05)';ctx.fillRect(-40,h*.62,w+80,h*.4);
+      const sheen=ctx.createLinearGradient(0,h*.7,0,h);
+      sheen.addColorStop(0,'rgba(150,190,230,.08)');sheen.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=sheen;ctx.fillRect(-40,h*.7,w+80,h*.3);
     }
-    for(let i=0;i<70;i++){
-      const bx=(i*97)%w,by=h*.46+((i*41)%(h*.15));
-      ctx.fillStyle=i%4?'rgba(255,190,110,.28)':'rgba(130,190,255,.25)';
-      ctx.fillRect(bx,by,2,2);
-    }
-    // 湿地面 & 霓虹反光
-    ctx.fillStyle='#0b1119';ctx.fillRect(-40,h*.62,w+80,h*.4);
-    ctx.fillStyle='rgba(255,140,180,.05)';ctx.fillRect(-40,h*.62,w+80,h*.4);
-    const sheen=ctx.createLinearGradient(0,h*.7,0,h);
-    sheen.addColorStop(0,'rgba(150,190,230,.08)');sheen.addColorStop(1,'rgba(0,0,0,0)');
-    ctx.fillStyle=sheen;ctx.fillRect(-40,h*.7,w+80,h*.3);
     // 血泊（卡通蓝血）+ 雨点涟漪
     const br=Math.min(t*14,110);
     ctx.fillStyle=bloodC+'55';ctx.beginPath();ctx.ellipse(w/2,h*.7,br,br*.28,0,0,7);ctx.fill();
@@ -378,6 +372,7 @@ const M={
 canteen(done){
   const intro=[
     {trans:'dip'},
+    {scene:'warehouse'},
     {shot:'wide'},
     {say:['','九年前 · 圣洛老仓库 · 凌晨两点'],dur:2.2},
     {say:['','那会儿范家轩、杨嘉凯和老温，穷得三人合抽一根烟。'],dur:3.4},
@@ -490,16 +485,19 @@ canteen(done){
 yogurt(done){
   const intro=[
     {trans:'fade'},
+    {scene:'warehouse'},
     {shot:'wide'},
     {say:['','九年后 · 范家轩修车行 · 地下一层'],dur:2},
     {say:['','这九年，范家轩换了个名字，也换了张脸——现在是个灌私酒的。'],dur:3.8},
     {say:['','他每天都会从地下保险库门口经过，可九年没敢往那扇门里看一眼。'],dur:3.8},
-    {enter:'jiaxuan',x:.4,act:'walk'},
-    {shot:'close'},
+    {enter:'jiaxuan',x:.3,act:'walk'},
+    {move:'jiaxuan',x:.4},
+    {shot:'medium'},
     {say:['jiaxuan','九年了。别人在外头抢地盘，老子窝在这地沟里兑酒。'],act:'lean'},
     {move:'jiaxuan',x:.55},
     {shot:'ots'},
     {say:['jiaxuan','那块表还压在里头……总有一天，老子亲手把它抠出来。'],act:'point'},
+    {shot:'close'},
     {say:['jiaxuan','（拧开一瓶，抿了一口）敬死人。'],act:'gesture'},
     {burst:1},
     {shake:4},
@@ -719,37 +717,25 @@ sneakRun(done){
     {wait:.4}
   ];
   CUT.run(intro,c=>{MAP.drawBackdrop()},()=>{
-    SNEAK.start({
-      px:180,py:540,obj:'避开乌鸡的视线，摸到配电房',goal:{x:1200,y:140},
-      arena:{x:60,y:60,w:1260,h:620},
-      guards:[
-        {x:500,y:200,a0:-.6,a1:.8,a:-.6,range:240,fov:.5,spd:.35,name:'乌鸡',spdMul:1},
-        {x:800,y:480,a0:1.4,a1:2.8,a:1.4,range:210,fov:.45,spd:.5,name:'巡逻'},
-        {x:1050,y:300,a0:2.6,a1:4.2,a:2.6,range:215,fov:.5,spd:.42,name:'巡逻'},
-        {x:650,y:120,a0:4.4,a1:5.6,a:4.4,range:195,fov:.45,spd:.38,name:'便衣'}
-      ]
-    },r=>{
-      if(!r.win){DLG.say('wuji','站住！你们仨鬼鬼祟祟的，干什么呢？！',{name:'乌鸡',dur:2200});setTimeout(()=>done(false),2300);return}
-      CUT.run([
-        {enter:'wuji',x:.85},
-        {shot:'low'},
-        {shake:5},
-        {say:['wuji','那三个！手给我举起来——跑什么？心里有鬼是吧？'],name:'乌鸡',act:'point',yell:true},
-        {say:['jiaxuan','被盯上了！别回头，跑！'],act:'rear',urgent:true},
-        {say:['xinbo','配电房不去了！先保住小命！'],act:'rear'}
-      ],c=>{MAP.drawBackdrop()},()=>{
-        CHASE.start({obj:'甩开乌鸡，绕过篮球场',pursuers:3,gap:260,char:'jiaxuan'},r2=>{
-          if(!r2.win){done(false);return}
-          CUT.run([
-            {enter:'xinbo',x:.35},
-            {enter:'jiaxuan',x:.55},
-            {say:['xinbo','呼……这老狗腿子，跑得还真他妈快。'],dur:1.8},
-            {burst:1},
-            {say:['jiaxuan','从今往后，谁他妈也别想再拿捏咱们。'],dur:2.6},
-            {say:['xinbo','话说回来……他刚才是不是笑了一下？'],dur:2.2},
-            {say:['jiaxuan','……那才是真麻烦。'],dur:2}
-          ],c=>{MAP.drawBackdrop()},()=>done(true));
-        });
+    CUT.run([
+      {enter:'wuji',x:.85},
+      {shot:'low'},
+      {shake:5},
+      {say:['wuji','那三个！手给我举起来——跑什么？心里有鬼是吧？'],name:'乌鸡',act:'point',yell:true},
+      {say:['jiaxuan','被盯上了！别回头，跑！'],act:'rear',urgent:true},
+      {say:['xinbo','配电房不去了！先保住小命！'],act:'rear'}
+    ],c=>{MAP.drawBackdrop()},()=>{
+      CHASE.start({obj:'甩开乌鸡，绕过篮球场',pursuers:2,gap:300,char:'jiaxuan'},r2=>{
+        if(!r2.win){done(false);return}
+        CUT.run([
+          {enter:'xinbo',x:.35},
+          {enter:'jiaxuan',x:.55},
+          {say:['xinbo','呼……这老狗腿子，跑得还真他妈快。'],dur:1.8},
+          {burst:1},
+          {say:['jiaxuan','从今往后，谁他妈也别想再拿捏咱们。'],dur:2.6},
+          {say:['xinbo','话说回来……他刚才是不是笑了一下？'],dur:2.2},
+          {say:['jiaxuan','……那才是真麻烦。'],dur:2}
+        ],c=>{MAP.drawBackdrop()},()=>done(true));
       });
     });
   });
@@ -774,6 +760,7 @@ errands(done){
     {trans:'cut'},
     {wait:.3}
   ],c=>{MAP.drawBackdrop()},()=>{
+    PHASE.show(1,'抢回被扣的货',()=>{
     SHOOT.start({px:120,py:400,char:'xinbo',arena:{x:0,y:0,w:1200,h:700},
       walls:tables({x:80,y:80,w:1040,h:540},2,4),
       obj:'把被扣的货拿回来',killN:10,needPk:1,bg:roomBG('#1a1c22','#131419'),
@@ -783,6 +770,7 @@ errands(done){
     },r1=>{
       if(!r1.win){done(false);return}
       CUT.run([{say:['zhu','还行，手没抖。第二单：把这箱「资料」送到后街去，路上别翻沟里。'],name:'朱子轩'}],c=>{MAP.drawBackdrop()},()=>{
+        PHASE.show(2,'运送资料到后街',()=>{
         RACE.start({obj:'把货送到后街',goal:2500,speed:470,chase:true},r2=>{
           if(!r2.win){done(false);return}
           CUT.run([
@@ -792,13 +780,17 @@ errands(done){
             {say:['jiaxuan','要是撞上乌鸡，你们别管我，自己撤。'],act:'point'},
             {shake:3}
           ],c=>{MAP.drawBackdrop()},()=>{
+            PHASE.show(3,'摸清保险库换班表',()=>{
             SNEAK.start({px:150,py:560,obj:'摸清换班表，别被认出来',goal:{x:1160,y:160},
               arena:{x:60,y:60,w:1200,h:600},
               guards:[{x:600,y:300,a0:0,a1:2,a:0,range:225,fov:.5,spd:.5,name:'安保'},{x:950,y:450,a0:2.5,a1:4.5,a:2.5,range:205,fov:.45,spd:.4,name:'巡逻'},{x:420,y:180,a0:3.6,a1:5.2,a:3.6,range:200,fov:.45,spd:.55,name:'便衣'}]
             },r3=>done(r3.win));
+            });
           });
         });
+        });
       });
+    });
     });
   });
 },
@@ -1181,6 +1173,79 @@ finale(done){
       else endingC(done);
     });
   });
+},
+/* ---------- 新任务类型 1：抢夺 / 运送物品 ---------- */
+fetch(done){
+  const intro=[
+    {trans:'dip'},{shot:'wide'},
+    {say:['','圣洛的货，从来不在它该在的地方。'],dur:2.4},
+    {say:['','有人扣了朱子轩的货，还放话让他有本事自己来拿。'],dur:3},
+    {enter:'xinbo',x:.3,act:'walk'},{enter:'jiaxuan',x:.65,act:'walk'},
+    {shot:'two'},
+    {say:['jiaxuan','货在后街仓库。拿了就走，别恋战。'],act:'point'},
+    {say:['xinbo','他们要是不让拿呢？'],act:'gesture'},
+    {say:['jiaxuan','那就让他们后悔扣了这批货。'],act:'point'},
+    {burst:1},{shake:4},{trans:'cut'},{wait:.3}
+  ];
+  CUT.run(intro,c=>{MAP.drawBackdrop()},()=>{
+    PHASE.show(1,'潜入仓库 · 拿货',()=>{
+      SHOOT.start({px:100,py:400,char:'xinbo',arena:{x:0,y:0,w:1300,h:700},
+        walls:tables({x:60,y:60,w:1180,h:580},2,4),
+        obj:'抢到那箱货 <b>0/1</b> · 放倒拦路的人',killN:8,needPk:1,bg:roomBG('#1c1a16','#141210'),
+        pickups:[{x:1180,y:350,type:'hw'}],
+        enemies:[{x:600,y:200,type:'rusher'},{x:850,y:500,type:'shotgun'},{x:1000,y:180,type:'dasher'},
+          {x:720,y:400,type:'thrower'},{x:1080,y:520,type:'rusher'},{x:540,y:300,type:'sniper'},
+          {x:900,y:300,type:'shielded'},{x:1120,y:380,hp:260,boss:true,name:'仓库看守',c:'#c58bff',c2:'#7a4ab8',dmg:9,spd:80,shootR:440}],
+        onPick:s=>HUD.obj(`抢到那箱货 <b>${s.collected}/1</b> · 放倒 ${s.kills}/${s.need}`),
+        onKill:(s,e)=>HUD.obj(`抢到那箱货 <b>${s.collected}/1</b> · 放倒 ${s.kills}/${s.need}`)
+      },r1=>{
+        if(!r1.win){done(false);return}
+        CUT.run([{say:['xinbo','货到手了！撤！'],act:'rear',urgent:true},{shake:5}],c=>{MAP.drawBackdrop()},()=>{
+          PHASE.show(2,'带货撤离',()=>{
+            CHASE.start({obj:'带着货冲出去',pursuers:4,gap:280,char:'xinbo',indoor:true},r2=>done(r2.win));
+          });
+        });
+      });
+    });
+  });
+},
+/* ---------- 新任务类型 2：狙击暗杀 ---------- */
+snipe(done){
+  const intro=[
+    {trans:'dip'},{shot:'wide'},
+    {say:['','有些事，不能见光。'],dur:2.4},
+    {say:['','朱子轩给了刘鑫博一把狙、一张照片，和一句「别留活口」。'],dur:3.2},
+    {enter:'xinbo',x:.4,act:'walk'},{enter:'zhu',x:.65,act:'lean'},
+    {shot:'close'},
+    {say:['zhu','对面楼顶，三个目标。一枪一个，别让他们喊出声。'],name:'朱子轩',act:'point'},
+    {say:['xinbo','然后呢？'],act:'gesture'},
+    {say:['zhu','然后把枪擦干净，从消防梯下去。今晚没人见过你。'],name:'朱子轩',act:'lean'},
+    {burst:1},{shake:4},{trans:'cut'},{wait:.3}
+  ];
+  CUT.run(intro,c=>{MAP.drawBackdrop()},()=>{
+    PHASE.show(1,'楼顶就位 · 锁定目标',()=>{
+      SHOOT.start({px:120,py:300,char:'xinbo',wp:5,arena:{x:0,y:0,w:1600,h:700},
+        walls:[{x:200,y:0,w:40,h:700},{x:500,y:100,w:40,h:600},{x:800,y:0,w:40,h:700}],
+        obj:'用狙击枪击毙 3 名目标',killN:3,long:false,bg:roomBG('#10141a','#0a0d12'),
+        enemies:[
+          {x:1400,y:200,type:'sniper',hp:60,name:'目标甲'},
+          {x:1480,y:450,type:'sniper',hp:60,name:'目标乙'},
+          {x:1350,y:600,type:'rusher',hp:60,name:'目标丙'}
+        ],
+        onKill:(s,e)=>HUD.obj(`击毙目标 <b>${s.kills}/3</b> · 保持隐蔽`)
+      },r1=>{
+        if(!r1.win){done(false);return}
+        CUT.run([{say:['xinbo','三个都解决了。撤。'],act:'lean'}],c=>{MAP.drawBackdrop()},()=>{
+          PHASE.show(2,'从消防梯撤离',()=>{
+            SNEAK.start({px:150,py:560,obj:'沿消防梯下去，别被巡逻发现',goal:{x:1180,y:160},
+              arena:{x:60,y:60,w:1200,h:600},
+              guards:[{x:500,y:300,a0:0,a1:2,a:0,range:220,fov:.5,spd:.4,name:'巡逻'},{x:850,y:450,a0:2.5,a1:4.5,a:2.5,range:200,fov:.45,spd:.45,name:'保安'}]
+            },r2=>done(r2.win));
+          });
+        });
+      });
+    });
+  });
 }
 };
 
@@ -1211,7 +1276,7 @@ STORY.side=[
 
   {id:'kidnap',side:true,no:'支线四',n:'请君入瓮',d:'把一个知道太多的伪人活着带出来',loc:'home',req:7,
    obj:'潜进安全屋 → 护住伪人清掉保镖 → 把人送出城',
-   tip:'潜行段被看见就直接失败；枪战段人多，先找掩体，别乱扔手雷。\n最后一段驾驶撞三次算失败。',
+   tip:'潜入段走到目标点就过；枪战段先找掩体，别乱扔手雷。\n最后一段驾驶撞三次算失败。',
    cast:[['任为华','要人'],['杨嘉凯','不情愿的搭档'],['刘鑫博','主角 · 你'],['伪人','知道太多的人']],
    brief:'任为华桌上摆着一张照片：一个戴眼镜的伪人。\n他手里有一本账，账上有任为华，也有乌鸡。\n\n任为华要人活着带回来。朱子轩只留了一句话：\n「人活着，账才会开口；人死了，账就变成证据。」',
    reward:{parts:280,grenade:1},run:d=>SIDE.kidnap(d)},
@@ -1221,7 +1286,21 @@ STORY.side=[
    tip:'这是最长的一票：潜行 + 互动 + 两场枪战 + 追逃 + 分赃。\n枪战人多，先找掩体；追逃段别停。',
    cast:[['朱子轩','总策划'],['范家轩','断电'],['杨嘉凯','火力'],['刘鑫博','跟你走'],['任为华的私兵','最后一道门']],
    brief:'朱子轩说，这是最后一票。\n码头堆场最里面的金库，锁着任为华和乌鸡这些年所有的账。\n\n四个人第一次不是为了钱，而是为了把账一次结清。\n断电、开门、撤离——每一步都不能回头。走完这一票，圣洛就再没有你们欠的账。',
-   reward:{parts:400,grenade:3},run:d=>SIDE.lastJob(d)}
+   reward:{parts:400,grenade:3},run:d=>SIDE.lastJob(d)},
+
+  {id:'fetchhunt',side:true,no:'支线六',n:'黑吃黑',d:'抢回被扣的货，再冲出去',loc:'storage',req:10,
+   obj:'潜入仓库抢货 → 放倒看守 → 带货撤离',
+   tip:'两阶段任务：先抢后跑。拿了货立刻撤，别恋战。',
+   cast:[['朱子轩','雇主'],['刘鑫博','主角 · 你'],['范家轩','接应'],['仓库看守','拦路的']],
+   brief:'朱子轩的货被扣了，对方放话让他有本事自己来拿。\n朱子轩把这活儿甩给了你：后街仓库，一箱货，八条命。\n\n拿了就走，别回头。',
+   reward:{parts:200,grenade:1},run:d=>M.fetch(d)},
+
+  {id:'sniperhit',side:true,no:'支线七',n:'一枪一个',d:'楼顶狙击，无声撤离',loc:'playground',req:10,
+   obj:'楼顶狙击 3 名目标 → 消防梯撤离',
+   tip:'强制使用狙击枪。目标分散在对面楼顶，一枪一个。\n撤离段顺着消防梯走到出口就结束。',
+   cast:[['朱子轩','雇主'],['刘鑫博','主角 · 你'],['三名目标','不能留活口']],
+   brief:'有些事，不能见光。\n朱子轩给了你一把狙、一张照片，和一句「别留活口」。\n对面楼顶三个目标，一枪一个。完事从消防梯下去，今晚没人见过你。',
+   reward:{parts:260,grenade:2},run:d=>M.snipe(d)}
 ];
 /* 主线门槛：进入这些主线章节前必须先完成对应支线（沿用支线自带 req 的解锁顺序） */
 STORY.needSide={2:0,4:1,6:2,8:3,9:4};
@@ -1284,7 +1363,7 @@ STORY.sideResultPanel=function(c,first,parts){
   MENU.show();
   const all=this.side.every(s=>SV.d.sides&&SV.d.sides[s.id]);
   const rw=c.reward||{};
-  const award=first?`零件 +${parts}${rw.grenade?` · 手雷 +${rw.grenade}`:''}`:'（已通关，无重复奖励）';
+  const award=first?`$${parts}${rw.grenade?` · 手雷 +${rw.grenade}`:''}`:'（已通关，无重复奖励）';
   const p=MENU.panel('支线完成 · '+esc(c.n),
     `<div style="font-size:13px;line-height:1.9;color:#c9c2b2">
       <div style="color:#d8c478;letter-spacing:2px;font-size:11px;margin-bottom:6px">${esc(c.no)}</div>
@@ -2371,7 +2450,7 @@ function drawEndingA(ctx,s){
     if(s.i===0){
       const q=clamp((s.steps[0].t||0)/2.6,0,1);
       const fx=lerp(w*.64,w*.6,q),fy=lerp(h*.65,gy,q*q);
-      drawSide(fx,fy,{c:'#4aa3ff',c2:'#2b6cb8',face:-1,st:q<.72?'fall':'dead',h:96,ph:t*6});
+      drawSide(fx,fy,{c:'#4aa3ff',c2:'#2b6cb8',char:'jiaxuan',face:-1,st:q<.72?'fall':'dead',h:96,ph:t*6});
       // 落地砸起汽油水花
       if(q>.7){
         const k=(q-.7)/.3;
@@ -2380,7 +2459,7 @@ function drawEndingA(ctx,s){
       }
     }else{
       // 倒地挣扎：双臂挥动 + 汽油飞溅
-      drawSide(gx,gy,{c:'#4aa3ff',c2:'#2b6cb8',face:-1,st:'dead',h:96});
+      drawSide(gx,gy,{c:'#4aa3ff',c2:'#2b6cb8',char:'jiaxuan',face:-1,st:'dead',h:96});
       const wave=Math.sin(t*7)*14;
       ctx.strokeStyle='#4aa3ff';ctx.lineWidth=5;ctx.lineCap='round';
       ctx.beginPath();ctx.moveTo(gx-30,gy-6);ctx.lineTo(gx-44,gy-20-wave);ctx.stroke();
@@ -2390,7 +2469,7 @@ function drawEndingA(ctx,s){
     }
   }else{
     // 过肩第三视角：刘鑫博的背影剪影占据左侧，持枪手臂指向汽油
-    drawSide(gx,gy,{c:'#4aa3ff',c2:'#2b6cb8',face:-1,st:'dead',h:120});
+    drawSide(gx,gy,{c:'#4aa3ff',c2:'#2b6cb8',char:'jiaxuan',face:-1,st:'dead',h:120});
     ctx.save();
     // 大衣与肩背
     ctx.fillStyle='#090c0f';
@@ -2851,6 +2930,7 @@ function sunsetEnding(){
     {t:45,en:'Baby, do it like you do',cn:'就按你的方式来'}
   ];
   LYRIC.start(beauty);
+  fadeFromBlack(1400);
   const lines=[
     {t:2,s:['jiakai','来，限量威士忌，走一个。'],side:1},
     {t:5,s:['jiaxuan','走一个。九年了，头一回能睡个安稳觉。'],side:2},
@@ -2867,30 +2947,30 @@ function sunsetEnding(){
   G.mode={update:dt=>{
     const t=(performance.now()-t0)/1000;
     while(li<lines.length&&lines[li].t<=t){const L=lines[li++];DLG.say(L.s[0],L.s[1],{side:L.side,dur:3400})}
-    if(t>12&&!creditsOn){creditsOn=true;
+    if(t>38&&!creditsOn){creditsOn=true;
+      const finish=()=>{G.mode=null;LYRIC.stop();DLG.hideAll();SV.d.unlocked=STORY.chapters.length;SV.d.friend=100;SV.save();MENU.show()};
       CREDITS.start([
         {big:'第三条路'},
         {line:'—— 天生杀手 · 圆满线 ——'},
-        {role:'领衔主演',name:'范家轩 · 杨嘉凯 · 刘鑫博'},
-        {role:'总策划',name:'朱子轩'},
-        {role:'幕后',name:'老温 · 陆老板'},
-        {role:'音乐',name:'Beauty and a Beat'},
+        ...CREDITS_TEAM,
+        {big:'谢 幕'},
         {line:'危机全部平息。再没人能拿捏他们。'},
         {line:'范家轩和杨嘉凯慢慢和解。银怀表失而复得。'},
         {line:'限量威士忌，成了小队之间的笑谈。'},
         {line:'三个人，各自翻开新的一页。'},
+        {line:'献给每一个没有放弃的人。'},
         {big:'天生杀手'},
         {line:'感谢游玩 · BORN TO BE'}
-      ],30);}
-    if(t>50){G.mode=null;LYRIC.stop();DLG.hideAll();
-      SV.d.unlocked=STORY.chapters.length;SV.d.friend=100;SV.save();
-      MENU.show()}
+      ],['sunset','bar','neonStreet','rooftop','ocean'],finish);}
   },draw:()=>{
     const w=W(),h=H(),t=(performance.now()-t0)/1000;
     // 缓慢推镜 + 极轻的镜头漂移，像固定机位延时摄影
     const dolly=1+clamp(t/50,0,1)*.055;
     ctx.save();
     ctx.translate(w/2,h*.62);ctx.scale(dolly,dolly);ctx.translate(-w/2+Math.sin(t*.07)*6,-h*.62+Math.cos(t*.05)*4);
+    // 字幕期间多背景轮播（GTA5 式）；前 38 秒演完吧台上的对话再进字幕
+    if(creditsOn){CREDITS.drawBg(ctx,w,h,t)}
+    else{
     // 夕阳与分层天空
     const sunY=lerp(h*.34,h*.62,clamp(t/48,0,1));
     const sky=ctx.createLinearGradient(0,0,0,h);
@@ -2951,6 +3031,7 @@ function sunsetEnding(){
     for(let i=0;i<7;i++){
       const bx=w*.12+((i*83+t*12)%(w*.55)),by=h*.28+Math.sin(t*.4+i)*16+i*5;
       ctx.beginPath();ctx.moveTo(bx-6,by);ctx.quadraticCurveTo(bx-2,by-5,bx,by);ctx.quadraticCurveTo(bx+2,by-5,bx+6,by);ctx.stroke();
+    }
     }
     // 前景崖台边缘
     ctx.fillStyle='#0b0809';ctx.beginPath();
