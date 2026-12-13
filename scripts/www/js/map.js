@@ -1,16 +1,42 @@
 /* ================= map.js 校园地图 + 主菜单 + 故事选关 ================= */
 'use strict';
-/* 全屏选人：左侧漫画式脸部特写（每个角色不同表情动作） */
+/* 开发者选项状态：开启后弹出高危重置确认 */
+let DEV_OPT_ON=false;
+/* 全屏选人：左侧漫画式脸部特写（每个角色不同表情动作）
+   三个动作：范家轩吐舌头、杨嘉凯玩枪、刘鑫博耸肩 —— 重做，确保动作正确自然 */
 function drawComicFace(c,id,t,w,h){
-  const mc=CH[id],cx=w*.5,cy=h*.48,R=Math.min(w*.46,h*.35);
-  // 肩膀 / 衣服
+  const mc=CH[id],cx=w*.5,cy=h*.5,R=Math.min(w*.42,h*.32);
+  // 耸肩幅度（刘鑫博专用）：双肩上下起伏
+  const shr=id==='xinbo'?Math.abs(Math.sin(t*2.4))*R*.14:0;
+  // 肩膀 / 衣服（耸肩时双肩抬起）
   c.fillStyle=mc.c2;
-  c.beginPath();c.ellipse(cx,cy+R*2.15,R*1.7,R*1.15,0,0,7);c.fill();
+  c.beginPath();c.ellipse(cx,cy+R*2.1-shr,R*1.7,R*1.15,0,0,7);c.fill();
   c.fillStyle=mc.c;
-  c.beginPath();c.moveTo(cx-R*1.05,cy+R*2.3);c.lineTo(cx-R*.36,cy+R*1.18);c.lineTo(cx+R*.36,cy+R*1.18);c.lineTo(cx+R*1.05,cy+R*2.3);c.closePath();c.fill();
-  c.fillStyle='rgba(0,0,0,.28)';c.beginPath();c.moveTo(cx,cy+R*1.2);c.lineTo(cx+R*.36,cy+R*1.2);c.lineTo(cx+.2*R,cy+R*2.3);c.closePath();c.fill();
+  c.beginPath();c.moveTo(cx-R*1.05,cy+R*2.3-shr);c.lineTo(cx-R*.36,cy+R*1.18-shr);c.lineTo(cx+R*.36,cy+R*1.18+shr);c.lineTo(cx+R*1.05,cy+R*2.3+shr);c.closePath();c.fill();
+  c.fillStyle='rgba(0,0,0,.28)';c.beginPath();c.moveTo(cx,cy+R*1.2);c.lineTo(cx+R*.36,cy+R*1.2+shr);c.lineTo(cx+.2*R,cy+R*2.3+shr);c.closePath();c.fill();
   // 脖子
-  c.fillStyle='#c99a72';c.fillRect(cx-R*.23,cy+R*.62,R*.46,R*.6);
+  c.fillStyle='#c99a72';c.fillRect(cx-R*.23,cy+R*.62-shr*.5,R*.46,R*.6+shr*.5);
+  // 耸肩时的斜方肌隆起
+  if(id==='xinbo'){
+    c.fillStyle=mc.c;
+    c.beginPath();c.ellipse(cx-R*.7,cy+R*1.1-shr,R*.32,R*.22,0,0,7);c.fill();
+    c.beginPath();c.ellipse(cx+R*.7,cy+R*1.1+shr,R*.32,R*.22,0,0,7);c.fill();
+  }
+  // 刘鑫博耸肩：双手摊开在肩膀两侧
+  if(id==='xinbo'){
+    const hy=cy+R*1.0-shr*1.6;
+    // 前臂（从肩到手掌）
+    c.strokeStyle=mc.c;c.lineWidth=R*.16;c.lineCap='round';
+    c.beginPath();c.moveTo(cx-R*.55,cy+R*1.12-shr);c.quadraticCurveTo(cx-R*1.0,hy,cx-R*1.18,hy-R*.1);c.stroke();
+    c.beginPath();c.moveTo(cx+R*.55,cy+R*1.12+shr);c.quadraticCurveTo(cx+R*1.0,hy,cx+R*1.18,hy-R*.1);c.stroke();
+    // 手掌（摊开，掌心朝前）
+    c.fillStyle='#d9ad84';
+    c.beginPath();c.ellipse(cx-R*1.2,hy-R*.1,R*.16,R*.2,-.3,0,7);c.fill();
+    c.beginPath();c.ellipse(cx+R*1.2,hy-R*.1,R*.16,R*.2,.3,0,7);c.fill();
+    // 问号 / 省略号气泡
+    c.fillStyle='rgba(143,208,255,.85)';c.font='900 '+Math.round(R*.55)+'px "PingFang SC",sans-serif';c.textAlign='center';
+    c.fillText('?',cx-R*1.45,hy-R*.5);
+  }
   // 耳朵
   c.fillStyle='#d9ad84';
   c.beginPath();c.ellipse(cx-R*.76,cy+R*.18,R*.15,R*.24,0,0,7);c.fill();
@@ -48,15 +74,12 @@ function drawComicFace(c,id,t,w,h){
   // 眼睛
   const blink=(t*1.7)%5>4.75;
   const eyeY=cy-R*.06,eyeDX=R*.3;
-  const drawEye=(ex,type)=>{
+  const drawEye=(ex)=>{
     if(blink){c.strokeStyle='#2a211a';c.lineWidth=3;c.beginPath();c.moveTo(ex-R*.11,eyeY);c.lineTo(ex+R*.11,eyeY);c.stroke();return}
     c.fillStyle='#fff';c.beginPath();c.ellipse(ex,eyeY,R*.13,R*.09,0,0,7);c.fill();
     c.fillStyle=id==='jiakai'?'#8a5a2a':'#2a3a4a';
-    let px=ex;
-    if(id==='jiaxuan')px=ex+(ex<cx?1:-1)*R*.05; // 斗鸡眼
-    if(id==='xinbo'){c.fillStyle='#3a4a44';c.beginPath();c.ellipse(ex,eyeY+R*.01,R*.12,R*.05,0,0,7);c.fill();return}
-    c.beginPath();c.arc(px,eyeY,R*.055,0,7);c.fill();
-    c.fillStyle='rgba(255,255,255,.9)';c.beginPath();c.arc(px-R*.02,eyeY-R*.02,R*.018,0,7);c.fill();
+    c.beginPath();c.arc(ex,eyeY,R*.055,0,7);c.fill();
+    c.fillStyle='rgba(255,255,255,.9)';c.beginPath();c.arc(ex-R*.02,eyeY-R*.02,R*.018,0,7);c.fill();
   };
   if(id==='jiakai'&&t%4<2){ // 单眼眨
     c.strokeStyle='#2a211a';c.lineWidth=3;c.beginPath();c.moveTo(cx-eyeDX-R*.11,eyeY);c.lineTo(cx-eyeDX+R*.11,eyeY);c.stroke();
@@ -65,33 +88,56 @@ function drawComicFace(c,id,t,w,h){
   // 鼻子
   c.strokeStyle='rgba(120,70,40,.55)';c.lineWidth=Math.max(2,R*.04);
   c.beginPath();c.moveTo(cx+R*.02,eyeY+R*.16);c.quadraticCurveTo(cx+R*.09,eyeY+R*.3,cx-R*.02,eyeY+R*.34);c.stroke();
-  // 嘴 / 表情
+  // ===== 嘴 / 表情动作（重做）=====
   const my=cy+R*.44;
   if(id==='jiaxuan'){
-    // 鬼脸：吐舌头 + 歪嘴
-    c.fillStyle='#5a2a2a';c.beginPath();c.ellipse(cx+R*.05,my,R*.22,R*.1,0,0,7);c.fill();
-    const tg=Math.sin(t*5)*R*.03;
-    c.fillStyle='#d96a6a';c.beginPath();c.ellipse(cx+R*.1,my+R*.13+tg,R*.11,R*.13,0,0,7);c.fill();
-    c.strokeStyle='#7a3a3a';c.lineWidth=2;c.beginPath();c.moveTo(cx-R*.16,my-R*.06);c.lineTo(cx+R*.2,my-R*.08);c.stroke();
+    // 吐舌头：张嘴 + 舌头从嘴里伸出，配合坏笑眯眼
+    const wig=Math.sin(t*5)*R*.03;
+    // 张开的嘴（深色口腔）
+    c.fillStyle='#3a1414';
+    c.beginPath();c.ellipse(cx+R*.05,my,R*.2,R*.12,0,0,7);c.fill();
+    // 舌头（从口腔内向下伸出，舌尖圆润）
+    c.fillStyle='#d96a6a';
+    c.beginPath();
+    c.moveTo(cx-R*.06,my-R*.02);
+    c.quadraticCurveTo(cx-R*.04,my+R*.22+wig,cx+R*.08,my+R*.2+wig);
+    c.quadraticCurveTo(cx+R*.18,my+R*.18+wig,cx+R*.14,my-R*.02);
+    c.closePath();c.fill();
+    // 舌中缝
+    c.strokeStyle='#a84545';c.lineWidth=1.5;
+    c.beginPath();c.moveTo(cx+R*.04,my-R*.01);c.lineTo(cx+R*.06,my+R*.16+wig);c.stroke();
+    // 上唇（盖在舌头上沿）
+    c.strokeStyle='#7a3a3a';c.lineWidth=2.5;
+    c.beginPath();c.moveTo(cx-R*.16,my-R*.08);c.quadraticCurveTo(cx+R*.02,my-R*.14,cx+R*.2,my-R*.08);c.stroke();
   }else if(id==='jiakai'){
-    // 咧嘴笑，手里转枪
+    // 玩枪：手里转一把手枪，枪随旋转，咧嘴坏笑
     c.strokeStyle='#5a2a2a';c.lineWidth=Math.max(2,R*.045);
     c.beginPath();c.arc(cx+R*.02,my-R*.02,R*.22,.15,Math.PI-.15);c.stroke();
     c.fillStyle='#fff';c.fillRect(cx-R*.12,my,R*.2,R*.06);
-    // 枪
-    c.save();c.translate(cx+R*.72,cy+R*.28);c.rotate(Math.sin(t*4)*.5+.5);
-    c.fillStyle='#2a2d33';c.fillRect(-6,-26,12,34);c.fillRect(-4,-30,20,7);
-    c.fillStyle='#4a4f58';c.fillRect(-2,-8,8,12);
+    // 手（在脸侧，握枪）
+    const gx=cx+R*.62, gy=cy+R*.34;
+    const spin=Math.sin(t*4)*.7;         // 枪旋转角度
+    c.save();c.translate(gx,gy);c.rotate(spin);
+    // 手掌
+    c.fillStyle='#d9ad84';
+    c.beginPath();c.ellipse(0,0,R*.16,R*.2,0,0,7);c.fill();
+    // 手枪（在手中，旋转）
+    c.fillStyle='#2a2d33';
+    c.fillRect(-R*.06,-R*.12,R*.14,R*.3);       // 握把
+    c.fillRect(-R*.02,-R*.34,R*.3,R*.1);         // 枪管
+    c.fillStyle='#4a4f58';
+    c.fillRect(-R*.02,-R*.3,R*.08,R*.06);        // 准星/滑套
+    c.fillStyle='#1a1d22';
+    c.fillRect(R*.06,-R*.06,R*.05,R*.04);        // 扳机护圈
     c.restore();
+    // 旋转残影
+    c.strokeStyle='rgba(255,210,90,'+(.3+.3*Math.abs(Math.sin(t*4)))+')';c.lineWidth=1.5;
+    c.beginPath();c.arc(gx,gy,R*.34,-.8+spin,.8+spin);c.stroke();
   }else{
-    // 无奈：平嘴 + 扶额
+    // 耸肩：无奈歪嘴 + 双手已在上面画出，嘴呈「不知道」的撇嘴
     c.strokeStyle='#5a2a2a';c.lineWidth=Math.max(2,R*.04);
-    c.beginPath();c.moveTo(cx-R*.2,my);c.lineTo(cx+R*.2,my);c.stroke();
-    c.fillStyle='#d9ad84';c.save();c.translate(cx+R*.45,cy-R*.55);c.rotate(.45);
-    c.beginPath();c.ellipse(0,0,R*.16,R*.22,0,0,7);c.fill();
-    c.fillStyle='#c99a72';c.fillRect(-R*.12,0,R*.24,R*.3);
-    c.restore();
-    // 汗滴
+    c.beginPath();c.moveTo(cx-R*.18,my+R*.03);c.quadraticCurveTo(cx,my-R*.04,cx+R*.2,my+R*.02);c.stroke();
+    // 汗滴（无奈）
     const sy=cy-R*.55+Math.sin(t*3)*R*.04;
     c.fillStyle='rgba(143,208,255,.75)';c.beginPath();c.ellipse(cx+R*.52,sy,R*.04,R*.07,0,0,7);c.fill();
   }
@@ -580,7 +626,7 @@ const MENU={
     document.querySelectorAll('#locplate').forEach(e=>e.remove())},
   /* 一键通关：解锁全部章节/成就，武器满级，资源充足（入口在设置里） */
   oneClickClear(back){
-    const n=STORY.chapters.length;
+    const n=STORY.chapters.length;const COST=1500;
     const ret=()=>{if(back)back();else this.show()};
     const apply=()=>{
       SV.d.unlocked=n;
@@ -588,34 +634,43 @@ const MENU={
       SV.d.parts=Math.max(SV.d.parts||0,2000);
       SV.d.grenades=9;
       SV.d.wlv=SV.d.wlv||{};
-      for(let wp=0;wp<4;wp++)SV.d.wlv[wp]=5;
+      for(let wp=0;wp<7;wp++)SV.d.wlv[wp]=5;
       SV.d.ach=SV.d.ach||{};
       for(const k in ACHS)SV.d.ach[k]=1;
       SV.d.bestCraft=Math.max(SV.d.bestCraft||0,3);
       SV.d.cleared=true;
       SV.save();
     };
+    const have=SV.d.parts||0;
     const p=this.panel('一键通关',
       `<div style="font-size:13px;line-height:1.9;color:#c9c2b2">
         将直接达成以下状态：<br>
         · 解锁全部 <b style="color:#d8c478">${n}</b> 章剧情任务<br>
-        · 四把武器全部升到满级 Lv5<br>
-        · 零件 2000+ · 手雷 9 颗 · 全成就解锁<br>
+        · 七个武器栏位全部升到满级 Lv5<br>
+        · $2000+ · 手雷 9 颗 · 全成就解锁<br>
         <span style="color:#8a94a6;font-size:12px">（不会影响漫游与自由世界）</span>
       </div>
+      <div style="margin-top:14px;padding:10px 12px;background:rgba(255,210,77,.08);border:1px solid rgba(255,210,77,.25);border-radius:6px">
+        <div style="font-size:12px;color:#9aa4ae">通关费用</div>
+        <div style="font-size:20px;font-weight:800;color:${have>=COST?'#ffd24d':'#ff6a5c'}">$${COST} <span style="font-size:12px;font-weight:400;color:#9aa4ae">（当前 ${have}）</span></div>
+      </div>
       <div style="display:flex;gap:10px;margin-top:18px">
-        <div class="btn" data-a="go" style="flex:1">确认通关</div>
-        <div class="btn ghost" data-a="end" style="flex:1">通关并看终幕</div>
+        <div class="btn ${have>=COST?'':'ghost'}" data-a="go" style="flex:1">确认通关</div>
+        <div class="btn ghost" data-a="end" style="flex:1">${have>=COST?'通关并看终幕':'钱不够'}</div>
       </div>`,ret);
+    const tryPay=after=>{
+      if((SV.d.parts||0)<COST){AU.fail();
+        const t=el(`<div style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(40,0,0,.92);border:1px solid #ff6a5c;padding:9px 20px;font-size:13px;color:#ff9b8a;z-index:90;border-radius:5px">钱不够，还需 ${COST-(SV.d.parts||0)} 个</div>`);
+        $('#ui').appendChild(t);setTimeout(()=>t.remove(),2200);return}
+      SV.d.parts-=COST;SV.save();apply();p.remove();after()};
     p.querySelector('[data-a=go]').onclick=()=>{
-      AU.uiSelect();apply();p.remove();
-      const t=el(`<div style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(0,0,0,.9);border:1px solid #d8c478;padding:9px 20px;font-size:13px;color:#ffd98a;z-index:90;border-radius:5px">已通关 · 全部内容已解锁</div>`);
-      $('#ui').appendChild(t);setTimeout(()=>t.remove(),2200);
-      ret();
-    };
+      AU.uiSelect();tryPay(()=>{
+        const t=el(`<div style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:rgba(0,0,0,.9);border:1px solid #d8c478;padding:9px 20px;font-size:13px;color:#ffd98a;z-index:90;border-radius:5px">已通关 · 全部内容已解锁</div>`);
+        $('#ui').appendChild(t);setTimeout(()=>t.remove(),2200);
+        ret();
+      })};
     p.querySelector('[data-a=end]').onclick=()=>{
-      AU.uiSelect();apply();p.remove();this.hide();STORY.start(n-1);
-    };
+      AU.uiSelect();tryPay(()=>{this.hide();STORY.start(n-1)})};
   },
   panel(title,bodyHTML,onclose){
     const p=el(`<div class="panel"><div class="p-head"><div class="p-title">${title}</div><button class="x-btn">✕</button></div><div class="p-body">${bodyHTML}</div></div>`);
@@ -813,7 +868,7 @@ const MENU={
       const fire=st==='shoot'?Math.max(0,Math.sin(t*22)):0;
       const bx=split+(w-split)*.5;
       c2d.fillStyle='rgba(255,255,255,.10)';c2d.beginPath();c2d.ellipse(bx,h*.88,(w-split)*.22,10,0,0,7);c2d.fill();
-      withCtx(c2d,()=>drawSide(bx,h*.9,{c:CH[sel].c,c2:CH[sel].c2,h:h*.6,st,ph:t*1.7,
+      withCtx(c2d,()=>drawSide(bx,h*.9,{c:CH[sel].c,c2:CH[sel].c2,char:sel,h:h*.6,st,ph:t*1.7,
         face:1,seed:sel.length,gun:st==='shoot',wp:2,recoil:fire*.75,muzzle:fire,
         band:sel==='jiaxuan'?'#c03030':null}));
       // 动作线 / 拟声字
@@ -861,7 +916,7 @@ const MENU={
           </div>
           <div style="font-size:12px;line-height:1.8;color:#9aa4ae;margin:6px 0 14px">技能 · <b style="color:${c.c}">${sk.n}</b> · ${sk.desc}</div>
           ${rows}
-          <div style="margin-top:16px;font-size:11px;line-height:1.8;color:#6f7885">天赋不能花零件购买。参加自律考试，按顺序敲对屏幕上的按键，通过一次天赋 +1。</div>`;
+          <div style="margin-top:16px;font-size:11px;line-height:1.8;color:#6f7885">天赋不能花钱购买。参加自律考试，按顺序敲对屏幕上的按键，通过一次天赋 +1。</div>`;
       },
       onSel:(i,it,a)=>{
         a.body.querySelectorAll('[data-exam]').forEach(b=>b.onclick=()=>{
@@ -874,8 +929,8 @@ const MENU={
   /* ===== 训练：靶场 / 破锁 ===== */
   trainPanel(){
     const items=[
-      {no:'01',nm:'靶场',tip:'35 秒限时',loc:'storage',desc:'35 秒限时打靶。命中越多、连击越高，结算零件越多。',fn:a=>{a.close();this.hide();RANGE.start({time:35},()=>this.show())}},
-      {no:'02',nm:'破锁训练',tip:'随机锁型',loc:'storage',desc:'随机练习一种保险箱破锁：摩斯码、计时、键盘、剪线、转盘、激光。成功有零件。',fn:a=>{
+      {no:'01',nm:'靶场',tip:'35 秒限时',loc:'storage',desc:'35 秒限时打靶。命中越多、连击越高，结算美元越多。',fn:a=>{a.close();this.hide();RANGE.start({time:35},()=>this.show())}},
+      {no:'02',nm:'破锁训练',tip:'随机锁型',loc:'storage',desc:'随机练习一种保险箱破锁：摩斯码、计时、键盘、剪线、转盘、激光。成功有美元。',fn:a=>{
         a.close();this.hide();
         const types=['timing','morse','keypad','wires','dial','laser'];
         ROBBERY.start({type:types[irand(0,5)],obj:'破锁训练',rounds:3},r=>{
@@ -883,7 +938,7 @@ const MENU={
           this.show();
           const q=this.panel('破锁训练',`<div style="text-align:center;padding:10px 0">
             <div style="font-size:26px;font-weight:900;color:${r.win?'#7fe08a':'#ff6a5c'}">${r.win?'开锁成功':'锁死了'}</div>
-            <div class="sub" style="margin-top:8px">${r.win?'零件 +'+gain:'再试一次'}</div>
+            <div class="sub" style="margin-top:8px">${r.win?'$'+gain:'再试一次'}</div>
             <div class="btn" data-a="back" style="margin-top:16px">返回训练</div></div>`);
           q.querySelector('[data-a=back]').onclick=()=>{q.remove();this.trainPanel()};
         });
@@ -891,20 +946,39 @@ const MENU={
     ];
     this.hub({title:'训练',sub:'靶场 · 破锁',items,renderBody:(i,it)=>this.hubInfo(it,'训练')});
   },
-  /* ===== 秘籍面板 ===== */
+  /* ===== 秘籍面板：只提供输入框，秘籍代码写在游戏目录的 秘籍.txt ===== */
   cheatPanel(){
-    const list=CHEATS.list||[];
-    const items=list.map((c,i)=>({no:String(i+1).padStart(2,'0'),nm:c.k,tip:c.n,
-      desc:`${c.n}。${c.d}<div style="margin-top:14px;font-size:12px;color:#9aa4ae">在游戏中直接连续键入 <b style="color:#ffd24d;letter-spacing:2px">${c.k}</b> 即可生效，不分大小写，不需要输入框。</div>`}));
-    this.hub({title:'秘籍',sub:'连续键入生效',items,renderBody:(i,it)=>this.hubInfo(it,'秘籍')});
+    const items=[{no:'01',nm:'输入秘籍',tip:'键入代码生效',loc:'chaoxi'}];
+    this.hub({title:'秘籍',sub:'手动输入 · 代码见 秘籍.txt',items,
+      renderBody:()=>`<div style="font-size:11px;letter-spacing:3px;color:#d8c478">秘 籍 代 码</div>
+        <div style="font-size:12px;line-height:1.8;color:#9aa4ae;margin:7px 0 14px">
+          所有秘籍代码已写在游戏目录下的 <b style="color:#ffd24d">秘籍.txt</b> 中，请自行查阅。<br>
+          在下方输入代码并回车，或在游戏中直接连续键入均可生效。
+        </div>
+        <input id="cheatInput" maxlength="12" placeholder="输入代码，如 BIGGUN" autocomplete="off"
+          style="width:100%;padding:13px 16px;font-size:16px;letter-spacing:4px;font-weight:800;color:#ffd24d;
+          background:rgba(0,0,0,.35);border:1.5px solid rgba(255,210,77,.5);border-radius:6px;outline:none;font-family:inherit">
+        <div id="cheatHint" style="margin-top:10px;font-size:12px;color:#7fe08a;min-height:18px"></div>
+        <div class="keys" style="margin-top:18px"><b>回车</b>确认 · 代码不分大小写</div>`,
+      onSel:(i,it,a)=>{
+        const inp=a.body.querySelector('#cheatInput');
+        const hint=a.body.querySelector('#cheatHint');
+        if(inp){setTimeout(()=>inp.focus(),50);
+          inp.onkeydown=e=>{
+            if(e.key==='Enter'){
+              const code=(inp.value||'').trim().toUpperCase();
+              const hit=CHEATS.list.find(c=>c.k===code);
+              if(hit){CHEATS.apply(code);hint.textContent='✓ '+hit.n+' 已生效';hint.style.color='#7fe08a';inp.value=''}
+              else{hint.textContent='✗ 代码无效，请查阅 秘籍.txt';hint.style.color='#ff6a5c'}
+              AU.beep(hit?1200:500,.08);
+            }
+          };
+        }
+      }});
   },
   /* 成就 */
   achPanel(){
-    const ent=Object.entries(ACHS);
-    const got=ent.filter(([k])=>SV.d.ach[k]).length;
-    const items=ent.map(([k,a],i)=>({no:String(i+1).padStart(2,'0'),nm:a.n,tip:SV.d.ach[k]?'已达成':'未达成',
-      desc:`${a.d}<div style="margin-top:16px;font-size:12px;color:${SV.d.ach[k]?'#7fe08a':'#6f7885'}">${SV.d.ach[k]?'◆ 已达成':'◇ 尚未达成'}</div>`}));
-    this.hub({title:'成就',sub:`已达成 ${got}/${ent.length}`,items,renderBody:(i,it)=>this.hubInfo(it,'成就')});
+    ACH.panel();
   },
   /* 剧情回顾：随时回看前情提要 / 关键人物 / 目标 / 结局 */
   storyRecap(){
@@ -926,8 +1000,8 @@ const MENU={
   },
   /* 武器改装：左侧武器列表，右侧改装详情 */
   weaponsPanel(){
-    const items=[0,1,2,3].map(wp=>({no:'0'+(wp+1),nm:WDEF[wp].n,tip:'Lv'+WLV(wp),loc:'storage'}));
-    this.hub({title:'武器改装',sub:`零件 ${SV.d.parts||0}`,items,
+    const items=[0,1,2,3,4,5,6].map(wp=>({no:'0'+(wp+1),nm:WDEF[wp].n,tip:'Lv'+WLV(wp),loc:'storage'}));
+    this.hub({title:'武器改装',sub:`$${SV.d.parts||0}`,items,
       renderBody:wp=>this.weaponBody(wp),
       onSel:(wp,it,a)=>{
         const toast=t=>{const d=el(`<div style="position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:rgba(0,0,0,.88);border:1px solid rgba(255,255,255,.2);padding:8px 18px;font-size:12px;color:#ffd98a;z-index:90;white-space:nowrap">${t}</div>`);document.body.appendChild(d);setTimeout(()=>d.remove(),1600)};
@@ -940,7 +1014,7 @@ const MENU={
           if(b.disabled)return;
           const r=WUPGRADE(+b.dataset.w);
           if(r==='ok'){AU.ok();refresh()}
-          else if(r==='poor'){AU.empty();toast('零件不够，去多打几个')}
+          else if(r==='poor'){AU.empty();toast('钱不够，去多打几个')}
           else AU.uiBack();
         });
         a.body.querySelectorAll('.wmod').forEach(m=>m.onclick=()=>{
@@ -953,9 +1027,9 @@ const MENU={
   weaponBody(wp){
     const parts=SV.d.parts||0,d=WDEF[wp],lv=WLV(wp),st=WSTAT(wp),cost=WUPCOST(wp),mods=WMODS(wp);
     const stars='★'.repeat(lv)+'☆'.repeat(5-lv);
-    const stat=wp<3
-      ?`伤害 ${Math.round(st.dmg)} · 弹匣 ${st.mag} · 射速 ${(1/st.cd).toFixed(1)}/s · 换弹 ${st.rel.toFixed(2)}s`
-      :`近战伤害 ×${st.dmg.toFixed(2)} · 范围 ×${st.meleeR.toFixed(2)}`;
+    const stat=wp===3
+      ?`近战伤害 ×${st.dmg.toFixed(2)} · 范围 ×${st.meleeR.toFixed(2)}`
+      :`伤害 ${Math.round(st.dmg)} · 弹匣 ${st.mag} · 射速 ${(1/st.cd).toFixed(1)}/s · 换弹 ${st.rel.toFixed(2)}s`;
     const modHtml=Object.entries(d.mods).map(([k,m])=>{
       const on=mods.includes(k);
       return `<div class="wmod" data-w="${wp}" data-k="${k}" style="cursor:pointer;padding:7px 9px;border:1px solid ${on?'#8fd0ff':'rgba(255,255,255,.14)'};background:${on?'rgba(80,150,255,.16)':'rgba(255,255,255,.03)'};border-radius:4px">
@@ -963,15 +1037,15 @@ const MENU={
         <div style="font-size:10px;opacity:.55;margin-top:2px;line-height:1.35">${m.d}</div></div>`;
     }).join('');
     return `<div style="display:flex;justify-content:space-between;align-items:center">
-        <b style="font-size:clamp(20px,2.4vw,27px);letter-spacing:2px">${d.n} <span style="font-size:13px;color:#8fd0ff">Lv${lv}</span></b>
+        <b style="font-size:clamp(18px,2.2vw,25px);letter-spacing:1px">${st.name||d.n} <span style="font-size:13px;color:#8fd0ff">Lv${lv}</span></b>
         <span style="color:#d8c478;letter-spacing:3px;font-size:11px">${stars}</span>
       </div>
-      <div style="font-size:12px;opacity:.62;margin:6px 0 12px">${stat} · 改装槽 ${mods.length}/${WSLOTS(lv)} · 零件 <b style="color:#d8c478">${parts}</b></div>
+      <div style="font-size:12px;opacity:.62;margin:6px 0 12px">${stat} · 改装槽 ${mods.length}/${WSLOTS(lv)} · 美元 <b style="color:#d8c478">$${parts}</b></div>
       ${lv<5
-        ?`<button class="btn small wup" data-w="${wp}" ${parts<cost?'disabled':''}>升级 Lv${lv+1} · ${cost} 零件</button>`
+        ?`<button class="btn small wup" data-w="${wp}" ${parts<cost?'disabled':''}>升级 Lv${lv+1} · $${cost}</button>`
         :`<span style="font-size:12px;color:#7fe08a">◆ 已满级</span>`}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px">${modHtml}</div>
-      <div style="margin-top:16px;font-size:11px;line-height:1.8;color:#6f7885">击杀敌人或完成任务获得零件。升级到 Lv5 解锁第三个改装槽。</div>`;
+      <div style="margin-top:16px;font-size:11px;line-height:1.8;color:#6f7885">击杀敌人或完成任务获得美元。升级到 Lv5 解锁第三个改装槽。</div>`;
   },
   /* 二级菜单通用正文渲染 */
   hubInfo(it,title){
@@ -984,10 +1058,11 @@ const MENU={
   careerPanel(){
     const items=[
       {no:'01',nm:'切换角色',tip:CH[SV.d.char].name,loc:'home',desc:'在三位主角之间切换。确认后地图会放大到出生点，并播放一段漫游短过场。',fn:a=>{a.close();this.charPanel()}},
-      {no:'02',nm:'天赋',tip:'自律考试',loc:'canteen',desc:'天赋不能花零件购买。参加自律考试，按提示完成动作测试，通过一次天赋 +1。',fn:a=>{a.close();this.talentPanel()}},
-      {no:'03',nm:'训练',tip:'靶场 · 破锁',loc:'storage',desc:'35 秒限时打靶，或随机练习保险箱破锁。稳定获得零件。',fn:a=>{a.close();this.trainPanel()}},
+      {no:'02',nm:'天赋',tip:'自律考试',loc:'canteen',desc:'天赋不能花钱购买。参加自律考试，按提示完成动作测试，通过一次天赋 +1。',fn:a=>{a.close();this.talentPanel()}},
+      {no:'03',nm:'训练',tip:'靶场 · 破锁',loc:'storage',desc:'35 秒限时打靶，或随机练习保险箱破锁。稳定获得美元。',fn:a=>{a.close();this.trainPanel()}},
       {no:'04',nm:'屋顶跑酷',tip:'断档 · 滑铲',loc:'playground',desc:'在屋顶之间断档、滑铲并甩开追兵。',fn:a=>{a.close();this.hide();PARKOUR.start({obj:'屋顶竞速 · 甩开身后的追兵'},r=>this.show())}},
-      {no:'05',nm:'武器改装',tip:`${SV.d.parts||0} 零件`,loc:'storage',desc:'用零件升级四把武器，升级到 Lv5 解锁第三个改装槽。',fn:a=>{a.close();this.weaponsPanel()}}
+      {no:'05',nm:'武器改装',tip:`$${SV.d.parts||0}`,loc:'storage',desc:'用美元升级七栏武器，升级到 Lv5 解锁第三个改装槽。',fn:a=>{a.close();this.weaponsPanel()}},
+      {no:'06',nm:'军械库与抽卡',tip:'真实型号 · 皮肤',loc:'storage',desc:'购买并装备真实武器型号，用游戏内美元抽取各型号独立皮肤。',fn:a=>{a.close();ARMORY.panel('models',()=>this.show())}}
     ];
     this.hub({title:'生涯',sub:'角色养成 · 日常训练',items,renderBody:(i,it)=>this.hubInfo(it,'生涯')});
   },
@@ -1012,7 +1087,9 @@ const MENU={
       {no:'02',nm:'声音',tip:soundTip,loc:'chaoxi'},
       {no:'03',nm:'自动瞄准',tip:s.aim?'开':'关',loc:'chaoxi'},
       {no:'04',nm:'解锁与进度',tip:this.allUnlocked()?'已解锁':'可解锁',loc:'chaoxi'},
-      {no:'05',nm:'存档',tip:'清空存档',loc:'chaoxi'}
+      {no:'05',nm:'秘籍',tip:'输入代码',loc:'chaoxi'},
+      {no:'06',nm:'存档',tip:'清空存档',loc:'chaoxi'},
+      {no:'07',nm:'开发者选项',tip:DEV_OPT_ON?'已开启':'关闭',loc:'chaoxi'}
     ];
     const head=(t,d)=>`<div style="font-size:10px;letter-spacing:4px;color:#d8c478">${t}</div><div style="font-size:12px;line-height:1.8;color:#9aa4ae;margin:7px 0 16px">${d}</div>`;
     const row=(t,d,right)=>`<div class="setrow"><div><div class="sl">${t}</div><div class="sd">${d}</div></div>${right}</div>`;
@@ -1032,6 +1109,26 @@ const MENU={
           row('全部玩法解锁',this.allUnlocked()?'当前已全部开放':'开放全部章节与所有菜单玩法',
             `<button class="btn small ${this.allUnlocked()?'ghost':'gold'}" id="unlockall" style="flex:0 0 auto">${this.allUnlocked()?'已解锁':'解锁'}</button>`)+
           row('一键通关','解锁全部剧情 · 满级武器 · 全成就','<button class="btn small gold" id="clearone" style="flex:0 0 auto">进入</button>');
+        if(i===4)return head('秘 籍','代码见游戏目录下的 秘籍.txt，在此输入即可生效。')+
+          `<input id="setCheat" maxlength="12" placeholder="输入代码，如 BIGGUN" autocomplete="off"
+            style="width:100%;padding:12px 14px;font-size:15px;letter-spacing:4px;font-weight:800;color:#ffd24d;
+            background:rgba(0,0,0,.35);border:1.5px solid rgba(255,210,77,.5);border-radius:6px;outline:none;font-family:inherit">
+           <div id="setCheatHint" style="margin-top:9px;font-size:12px;min-height:18px"></div>`;
+        if(i===6)return head('开 发 者 选 项','仅用于测试。开启后可执行高危操作，后果自负。')+
+          row('开发者模式','开启后弹出高危重置确认',`<div class="tog ${DEV_OPT_ON?'on':''}" id="devtog"><i></i></div>`)+
+          (DEV_OPT_ON?`
+          <div id="devreset" style="margin-top:18px;padding:16px;background:rgba(60,0,0,.55);border:1.5px solid #ff3b30;border-radius:8px">
+            <div style="font-size:15px;font-weight:800;color:#ff5a4d;letter-spacing:2px;margin-bottom:10px">⚠ 是否回归初始状态</div>
+            <div style="font-size:12.5px;line-height:1.85;color:#e8b4ad">这是高危险的选项，选择之后所有游戏的进度，包括你所有拥有的东西将会重新归零。</div>
+            <label style="display:flex;align-items:center;gap:9px;margin:14px 0 16px;cursor:pointer;user-select:none">
+              <input type="checkbox" id="devagree" style="width:18px;height:18px;accent-color:#ff3b30;cursor:pointer">
+              <span style="font-size:13.5px;color:#e9e4d6">我愿意</span>
+            </label>
+            <button id="devconfirm" disabled style="width:100%;padding:13px;font-size:15px;font-weight:800;letter-spacing:3px;color:#fff;
+              background:linear-gradient(180deg,#ff5a4d,#c81e1e);border:1.5px solid #ff3b30;border-radius:7px;cursor:not-allowed;opacity:.55;transition:opacity .3s">
+              确 定 <span id="devcd" style="font-weight:600">· 5s</span>
+            </button>
+          </div>`:'');
         return head('存 档','清空后一切从头开始，无法恢复。')+
           `<button class="btn ghost small" id="resetbtn">清空存档，从头开始</button>
            <div class="keys" style="margin-top:20px"><b>WASD</b>移动 <b>鼠标</b>瞄准 <b>左键</b>射击 <b>E</b>互动/进门 <b>P</b>手机 <b>Shift</b>奔跑 <b>Esc</b>退出任务/漫游</div>`;
@@ -1043,11 +1140,11 @@ const MENU={
           if(t)t.textContent=SV.d.ui==='gta5'?'GTA5':'经典';
           a.paint();
         });
-        a.body.querySelectorAll('.tog').forEach(t=>t.onclick=()=>{
+        a.body.querySelectorAll('.tog').forEach(t=>{if(t.id==='devtog')return;t.onclick=()=>{
           const k=t.dataset.k;SV.d.settings[k]=SV.d.settings[k]?0:1;SV.save();
           if(k==='music'){SV.d.settings.music?AU.music('lobby',true,.5):AU.stopMusic()}
           AU.beep(800,.05);a.paint();
-        });
+        }});
         const ub=a.body.querySelector('#unlockall');
         if(ub)ub.onclick=()=>{
           if(this.allUnlocked()){AU.ui();return}
@@ -1062,6 +1159,58 @@ const MENU={
         if(cb)cb.onclick=()=>{a.close();this.oneClickClear(()=>this.setPanel())};
         const rb=a.body.querySelector('#resetbtn');
         if(rb)rb.onclick=()=>{if(confirm('确定清空存档？一切都会从头开始。'))SV.reset()};
+        const sc=a.body.querySelector('#setCheat');
+        const sch=a.body.querySelector('#setCheatHint');
+        if(sc){setTimeout(()=>sc.focus(),50);
+          sc.onkeydown=e=>{
+            if(e.key==='Enter'){
+              const code=(sc.value||'').trim().toUpperCase();
+              const hit=CHEATS.list.find(c=>c.k===code);
+              if(hit){CHEATS.apply(code);sch.textContent='✓ '+hit.n+' 已生效';sch.style.color='#7fe08a';sc.value=''}
+              else{sch.textContent='✗ 代码无效，请查阅 秘籍.txt';sch.style.color='#ff6a5c'}
+              AU.beep(hit?1200:500,.08);
+            }
+          };
+        }
+        // 开发者选项：开关、5 秒倒计时、我愿意勾选、高危重置
+        const devtog=a.body.querySelector('#devtog');
+        if(devtog)devtog.onclick=()=>{
+          DEV_OPT_ON=!DEV_OPT_ON;AU.uiSelect();
+          const t=a.list.children[6]&&a.list.children[6].querySelector('.tip');
+          if(t)t.textContent=DEV_OPT_ON?'已开启':'关闭';
+          a.paint();
+        };
+        const devagree=a.body.querySelector('#devagree');
+        const devconfirm=a.body.querySelector('#devconfirm');
+        const devcd=a.body.querySelector('#devcd');
+        if(devconfirm&&devcd){
+          let remain=5,agree=false,timer=null;
+          const refresh=()=>{
+            const ok=agree&&remain<=0;
+            devconfirm.disabled=!ok;
+            devconfirm.style.opacity=ok?1:.55;
+            devconfirm.style.cursor=ok?'pointer':'not-allowed';
+          };
+          if(devagree)devagree.onchange=()=>{
+            agree=devagree.checked;
+            if(agree&&!timer){
+              AU.beep(600,.05);
+              timer=setInterval(()=>{
+                remain--;devcd.textContent=remain>0?`· ${remain}s`:'';
+                refresh();
+                if(remain<=0){clearInterval(timer);timer=null;AU.beep(1000,.1)}
+              },1000);
+            }
+            refresh();
+          };
+          devconfirm.onclick=()=>{
+            if(devconfirm.disabled)return;
+            AU.fail();
+            devconfirm.textContent='正 在 归 零 …';
+            setTimeout(()=>SV.reset(),400);
+          };
+          refresh();
+        }
       }});
   }
 };
