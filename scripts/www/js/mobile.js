@@ -58,12 +58,17 @@
         <div id="taim"><div class="taim-hint">拖动瞄准</div></div>
         <div id="tjoy"><div class="tbase"></div><div class="tknob"></div></div>
         <div id="tbtns"></div>
+        <div id="tedit" title="自定义键位">布局</div>
       </div>`);
       document.body.appendChild(this.root);
       this.joy=this.root.querySelector('#tjoy');
       this.knob=this.root.querySelector('.tknob');
       this.btns=this.root.querySelector('#tbtns');
       this.aim=this.root.querySelector('#taim');
+      this.editBtn=this.root.querySelector('#tedit');
+      this.editBtn.onclick=()=>this.toggleCustomize();
+      // 加载自定义键位
+      try{this.btnPos=JSON.parse(localStorage.getItem('touch_btnpos')||'{}')}catch(e){this.btnPos={}}
       this.bindJoy();
       this.bindAim();
       // 点画布任意处也同步准星坐标（靶场等按点击位置判定）
@@ -148,14 +153,26 @@
     },
     setAim(x,y){IN.mx=x;IN.my=y},
 
-    /* ---------- 按钮（支持二合一：轻点主功能 / 长按副功能） ---------- */
+    /* ---------- 按钮（支持二合一：轻点主功能 / 长按副功能 / 自定义拖拽） ---------- */
     addBtn(label,def){
       const b=document.createElement('div');
       b.className='tbtn'+(def.primary?' primary':'');
       b.textContent=label;
       if(def.sub)b.dataset.sub=def.sub;
+      b._label=label;
+      // 恢复自定义位置
+      const pos=this.btnPos&&this.btnPos[label];
+      if(pos){b.style.position='absolute';b.style.left=pos.x+'px';b.style.top=pos.y+'px'}
       const down=e=>{
         e.preventDefault();e.stopPropagation();
+        // 自定义模式：拖拽移动，不触发动作
+        if(this.customize){
+          b._drag=true;b.classList.add('drag');
+          try{b.setPointerCapture(e.pointerId)}catch(_){}
+          b._sx=e.clientX;b._sy=e.clientY;
+          b._ox=parseFloat(b.style.left)||0;b._oy=parseFloat(b.style.top)||0;
+          return;
+        }
         if(b._held)return;
         b._held=true;b.classList.add('on');
         try{b.setPointerCapture(e.pointerId)}catch(_){}
@@ -207,7 +224,37 @@
       b.addEventListener('pointercancel',up);
       b.addEventListener('lostpointercapture',up);
       b.addEventListener('contextmenu',e=>e.preventDefault());
+      // 拖拽移动（自定义模式）
+      b.addEventListener('pointermove',e=>{
+        if(!b._drag)return;
+        const dx=e.clientX-b._sx,dy=e.clientY-b._sy;
+        b.style.left=(b._ox+dx)+'px';b.style.top=(b._oy+dy)+'px';
+      });
       this.btns.appendChild(b);
+    },
+    /* ---------- 键位自定义：拖拽布局 ---------- */
+    toggleCustomize(){
+      this.customize=!this.customize;
+      this.btns.classList.toggle('customize',this.customize);
+      if(this.customize){
+        this.btnPos=this.btnPos||{};
+        // 给所有按钮一个可拖拽起点
+        this.btns.querySelectorAll('.tbtn').forEach(b=>{
+          if(!b.style.position){
+            const r=b.getBoundingClientRect(),pr=this.btns.getBoundingClientRect();
+            b.style.position='absolute';
+            b.style.left=(r.left-pr.left)+'px';b.style.top=(r.top-pr.top)+'px';
+          }
+        });
+      }else{
+        // 保存位置
+        this.btnPos={};
+        this.btns.querySelectorAll('.tbtn').forEach(b=>{
+          this.btnPos[b._label]={x:parseFloat(b.style.left)||0,y:parseFloat(b.style.top)||0};
+        });
+        try{localStorage.setItem('touch_btnpos',JSON.stringify(this.btnPos))}catch(e){}
+        AU.ok&&AU.ok();
+      }
     },
     releaseAll(){
       this.pressJoy(0);
@@ -233,6 +280,7 @@
       this.releaseAll();
       this.btns.innerHTML='';
       this.aimPad=false;this.showJoy=false;
+      this.customize=false;this.btns.classList.remove('customize');
       this.joyCodes={l:'KeyA',r:'KeyD'};
       this.aim.classList.remove('on');
       this.joy.classList.remove('on');
@@ -263,12 +311,14 @@
         if(/左键/.test(label)){hasFire=true;continue}
         if(/右键/.test(label)){hasAim=true;if(!seen.aimHold){seen.aimHold=1;items.push(['瞄准',{mouse:2}])}continue}
         if(/1-4\s*\/\s*数字/.test(label)){[1,2,3,4].forEach(d=>{if(!seen['D'+d]){seen['D'+d]=1;items.push([String(d),{code:'Digit'+d}])}});continue}
-        if(/1-4/.test(label)){if(!seen.cycle){seen.cycle=1;items.push(['换枪',{code:'Cycle'}])}continue}
+        if(/1-(?:4|7)/.test(label)){if(!seen.cycle){seen.cycle=1;items.push(['换枪',{code:'Cycle'}])}continue}
         // 支持「空格 / E」这类组合键提示，拆成多个按钮
         const toks=label.replace(/按住/g,'').split('/').map(s=>s.trim()).filter(Boolean);
         for(const tok of toks){
           const code=CODE[tok];
           if(!code||seen[code])continue;
+          // 手机上砍掉纯观感/低频按键，只留真正要操作的，避免屏幕挤满按钮
+          if(code==='KeyV'||code==='KeyC'||code==='ControlLeft')continue;
           seen[code]=1;
           let lab=LBL[code]||tok;
           if(code==='Space'){
@@ -296,6 +346,14 @@
       const r1=pick('KeyR'),w1=pick('Cycle');
       if(r1&&w1)items.push(['换弹',{code:'KeyR',wheel:true,longPress:true,sub:'长按切枪'}]);
       else{if(r1)items.push(r1);if(w1)items.push(w1)}
+      // 互动(E) + 揍人(F) 二合一
+      const e1=pick('KeyE'),f1=pick('KeyF');
+      if(e1&&f1)items.push(['互动',{code:'KeyE',holdCode:'KeyF',longPress:true,sub:'长按揍人'}]);
+      else{if(e1)items.push(e1);if(f1)items.push(f1)}
+      // 菜单(Esc) + 手机(P) 二合一
+      const p1=pick('KeyP'),esc1=pick('Escape');
+      if(p1&&esc1)items.push(['菜单',{code:'Escape',holdCode:'KeyP',longPress:true,sub:'长按手机'}]);
+      else{if(p1)items.push(p1);if(esc1)items.push(esc1)}
       // 主按钮放最后
       items.sort((a,b)=>(a[1].primary?1:0)-(b[1].primary?1:0));
       for(const it of items)this.addBtn(it[0],it[1]);
@@ -360,7 +418,7 @@
     /* ---------- 显隐与节拍 ---------- */
     shouldShow(){
       if(typeof G==='undefined')return false;
-      if(G.modal)return false;
+      if(G.modal||document.querySelector('.panel,#hubpage,#mmenu,#charsel'))return false;
       const st=G.state;
       return st==='play'||st==='roam'||st==='rob'||st==='exam'||st==='cut';
     },
