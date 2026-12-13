@@ -162,7 +162,7 @@ const EXAM={
     ctx.fillText('剩余 '+Math.max(0,s.left).toFixed(1)+'s',w/2,by-8);
     // 考生
     const pc=CH[s.charId],st=s.msg?'hurt':'idle';
-    drawSide(w*.78,h*.84,{c:pc.c,c2:pc.c2,h:150,face:-1,st,ph:s.t*1.2,seed:2.2,
+    drawSide(w*.78,h*.84,{c:pc.c,c2:pc.c2,char:s.charId,h:150,face:-1,st,ph:s.t*1.2,seed:2.2,
       band:s.charId==='jiaxuan'?'#c03030':null});
     ctx.fillStyle=pc.c;ctx.font='900 12px "PingFang SC",sans-serif';ctx.textAlign='center';
     ctx.fillText(pc.name,w*.78,h*.84-172);
@@ -508,7 +508,7 @@ const ROBBERY={
     }
     // 玩家
     const px=bx+bw*s.px;
-    drawSide(px,by+bh*.72,{c:CH[SV.d.char].c,c2:CH[SV.d.char].c2,h:84,face:1,st:'run',ph:s.t*8,seed:2.1});
+    drawSide(px,by+bh*.72,{c:CH[SV.d.char].c,c2:CH[SV.d.char].c2,char:SV.d.char,h:84,face:1,st:'run',ph:s.t*8,seed:2.1});
     // 出口
     ctx.fillStyle='rgba(127,224,138,.25)';ctx.fillRect(bx+bw*.9,by,bw*.08,bh);
     ctx.fillStyle='#7fe08a';ctx.font='900 12px "PingFang SC",sans-serif';ctx.textAlign='center';
@@ -575,7 +575,7 @@ const RANGE={
     addParts(reward);SV.save();
     const p=MENU.panel('靶场结算',`<div style="text-align:center;padding:8px 0 4px">
       <div style="font-size:44px;font-weight:900;color:#d8c478;letter-spacing:4px">${s.score}</div>
-      <div style="font-size:12px;color:#8a94a6;margin-top:6px">命中 ${s.hits} / ${s.shots} · 命中率 ${acc}% · 奖励 ${reward} 零件</div>
+      <div style="font-size:12px;color:#8a94a6;margin-top:6px">命中 ${s.hits} / ${s.shots} · 命中率 ${acc}% · 奖励 ${reward} 美元</div>
       <div class="btn" data-a="back" style="margin-top:18px">返回 <span style="opacity:.45">Enter</span></div>
     </div>`);
     const done=()=>{p.remove();cb&&cb({win:true,score:s.score})};
@@ -625,13 +625,15 @@ const RANGE={
 const CHEATS={
   buf:'',godT:0,
   list:[
-    {k:'BIGGUN',n:'满级火力',d:'四把武器直接满级，零件 +500'},
-    {k:'MONEYUP',n:'钱不是问题',d:'零件 +1000'},
+    {k:'BIGGUN',n:'满级火力',d:'七栏武器直接满级，+$500'},
+    {k:'MONEYUP',n:'钱不是问题',d:'+$1000'},
     {k:'NOWANT',n:'风平浪静',d:'立刻清除通缉'},
     {k:'TANKYOU',n:'钢铁洪流',d:'通缉拉满，漫游中召来坦克'},
     {k:'HELICOP',n:'空中之眼',d:'通缉 4 星，警用直升机到场'},
     {k:'GHOSTLY',n:'幽灵',d:'30 秒无敌'},
-    {k:'STORMY',n:'暴风雨',d:'切换漫游天气'}
+    {k:'STORMY',n:'暴风雨',d:'切换漫游天气'},
+    {k:'JIAXUAN',n:'工作室之魂',d:'家轩工作室致敬彩蛋 +$2026'},
+    {k:'BORNTOBE',n:'天生杀手',d:'解锁全部成就'}
   ],
   toast(t,col){
     const d=el('<div style="position:absolute;left:50%;top:16%;transform:translateX(-50%);background:rgba(0,0,0,.9);border:1px solid '+(col||'#d8c478')+';color:'+(col||'#ffd98a')+';padding:9px 20px;font-size:13px;letter-spacing:2px;z-index:90;border-radius:4px">'+t+'</div>');
@@ -639,11 +641,13 @@ const CHEATS={
   },
   apply(code){
     const s=ROAM.s;
+    // 用任意秘籍 → 成就闭环
+    ach('cheater');
     if(code==='BIGGUN'){
-      SV.d.wlv=SV.d.wlv||{};for(let i=0;i<4;i++)SV.d.wlv[i]=5;
+      SV.d.wlv=SV.d.wlv||{};for(let i=0;i<7;i++)SV.d.wlv[i]=5;
       SV.d.parts=(SV.d.parts||0)+500;SV.save();AU.ok();this.toast('秘籍生效 · 满级火力','#7fe08a');
     }else if(code==='MONEYUP'){
-      SV.d.parts=(SV.d.parts||0)+1000;SV.save();AU.coin();this.toast('秘籍生效 · 零件 +1000','#7fe08a');
+      SV.d.parts=(SV.d.parts||0)+1000;SV.save();AU.coin();this.toast('秘籍生效 · +$1000','#7fe08a');
     }else if(code==='NOWANT'){
       if(s){s.wanted=0;s.evadeT=0;s.policeCars=[];s.cops=[];s.roadblocks=[];s.tanks=[];s.heli=null}
       AU.ok();this.toast('秘籍生效 · 通缉已清除','#7fe08a');
@@ -656,8 +660,21 @@ const CHEATS={
     }else if(code==='GHOSTLY'){
       this.godT=30;AU.ok();this.toast('秘籍生效 · 30 秒无敌','#c58bff');
     }else if(code==='STORMY'){
-      if(s){s.storm=!s.storm;s.rain=s.rain||[]}
+      if(s){
+        s.weather=s.weather==='rain'?'clear':'rain';
+        const ww=ROAM.world.w;
+        const rainN=Math.min(250,150+Math.floor((ww-7600)/55));
+        if(s.weather==='rain'){for(let i=0;i<rainN;i++)s.rain.push({x:rand(0,ww),y:rand(0,900),v:rand(700,1200),l:rand(9,20)})}
+        else s.rain=[];
+      }
       this.toast('秘籍生效 · 天气切换','#8fd0ff');
+    }else if(code==='JIAXUAN'){
+      SV.d.parts=(SV.d.parts||0)+2026;SV.save();AU.coin();
+      this.toast('【家轩工作室】献给每一位热爱游戏的人','#d8c478');
+      ach('studio');
+    }else if(code==='BORNTOBE'){
+      SV.d.ach=SV.d.ach||{};for(const k of Object.keys(ACHS))SV.d.ach[k]=1;SV.save();AU.ok();
+      this.toast('【天生杀手】全成就解锁','#ffd98a');
     }
     return true;
   },
