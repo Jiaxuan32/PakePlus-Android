@@ -204,7 +204,7 @@ svg{display:block;}
   background:var(--paper);
   transition:opacity .5s ease,visibility .5s;
 }
-#boot.done{opacity:0;visibility:hidden;}
+#boot.done{opacity:0;visibility:hidden;pointer-events:none;}
 .boot-top{
   position:absolute;
   top:0;left:0;right:0;
@@ -1145,6 +1145,30 @@ html[data-theme="dark"] #view-focus,html[data-theme="dark"] #layer{--focus-blue:
 .focus-complete h3{font-size:20px;letter-spacing:-.03em;margin:0;}
 .focus-complete p{font-size:12.5px;line-height:1.7;color:var(--ink-2);margin:8px 0 18px;}
 
+/* 健康数据导入 */
+.health-on{font-size:9.5px;color:#2E7D4F;background:rgba(46,125,79,.09);border-radius:5px;padding:2px 6px;margin-left:8px;}
+html[data-theme="dark"] .health-on{color:#7BC798;background:rgba(123,199,152,.12);}
+.health-linked{display:flex;align-items:center;gap:11px;padding:13px 14px;margin-top:12px;border:1px solid var(--line);border-radius:13px;background:var(--card);}
+.health-linked .grow{flex:1;min-width:0;}
+.health-linked b{display:block;font-size:12px;font-weight:500;}
+.health-linked span{display:block;font-size:10px;color:var(--ink-3);margin-top:3px;}
+.health-unlink{font-size:11px;color:var(--red);flex:none;}
+.health-paste{height:auto;min-height:76px;padding:11px 12px;line-height:1.6;resize:vertical;}
+.wake-stop{margin-top:12px;font-size:11.5px;color:rgba(255,255,255,.68);padding:7px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.18);}
+.wake-stop:active{background:rgba(255,255,255,.08);}
+.wake-opt-time{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;display:block;}
+.wake-opt-label{font-size:10px;color:var(--ink-3);display:block;margin-top:2px;}
+/* 睡眠自动化设置 */
+.sched-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 15px;border-bottom:1px solid var(--line);font-size:12.5px;}
+.sched-row:last-child{border-bottom:0;}
+.sched-row small{display:block;font-size:10px;color:var(--ink-3);margin-top:4px;}
+.sched-time{display:flex;gap:6px;align-items:center;flex:none;}
+.sched-time input{width:88px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--paper-2);font-size:12px;padding:0 7px;outline:0;font-variant-numeric:tabular-nums;}
+.sched-time i{font-style:normal;color:var(--ink-3);font-size:10px;}
+.sched-num{display:flex;align-items:center;gap:6px;flex:none;}
+.sched-num input{width:58px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--paper-2);font-size:13px;text-align:center;outline:0;font-variant-numeric:tabular-nums;}
+.sched-num span{font-size:10px;color:var(--ink-3);}
+
 /* 减少动效 */
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;}
@@ -1210,9 +1234,14 @@ const DEFAULT_STATE = {
   focusSessions: [],
   focus: { task: '', mode: 'focus', duration: 1500, remaining: 1500, endAt: null, running: false, startedAt: null, cycle: 0, preset: 'classic', focusMin: 25, shortMin: 5, longMin: 15, dailyGoal: 120, autoNext: false, sound: 'none', volume: 35, keepAwake: true },
   session: { start: null, end: null },
-  meta: { lastFired: '' },
+  meta: { lastFired: '', wakePromptDate: '', lastSleepAlarm: '' },
   ai: { base: '', key: '', model: 'gpt-4o-mini' },
-  settings: { theme: 'light', alarmSound: 'classic' },
+  settings: {
+    theme: 'light', alarmSound: 'classic',
+    autoSleep: true, sleepFrom: '22:00', sleepTo: '05:00',
+    autoWakeAsk: true, wakeFrom: '06:00', wakeTo: '08:00',
+    ringSeconds: 30, dreamPrompt: true
+  },
   cat: { nights: 0 },
   health: { app: '', last: null }
 };
@@ -1706,6 +1735,64 @@ function renderHome() {
   }, 5200);
 }
 
+/* ============ 睡眠自动化 ============ */
+function hmMin(str) {
+  const p = String(str || '').split(':').map(Number);
+  return (p[0] || 0) * 60 + (p[1] || 0);
+}
+function inNightWindow(min) {
+  const a = hmMin(S.settings.sleepFrom), b = hmMin(S.settings.sleepTo);
+  return a <= b ? (min >= a && min <= b) : (min >= a || min <= b);
+}
+function inWakeWindow(min) {
+  const a = hmMin(S.settings.wakeFrom), b = hmMin(S.settings.wakeTo);
+  return min >= a && min <= b;
+}
+function sleeperActive() { return !!(S.session.start && !S.session.end); }
+function sleptRecently() {
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  return S.sleeps.some(s => s.kind !== 'nap' && s.end >= t0.getTime() && (s.end - s.start) >= 90 * 60000);
+}
+function autoStartSleep(at, reason) {
+  if (!S.settings.autoSleep || sleeperActive() || sleptRecently()) return false;
+  startSleep('night', at, true);
+  if (reason) toast(reason);
+  return true;
+}
+function wakeAlarmsInWindow(min) {
+  const day = isoDay(new Date());
+  return S.alarms
+    .filter(a => a.on && a.days.includes(day) && alarmKind(a) === 'wake' && inWakeWindow(hmMin(a.time)))
+    .sort((x, y) => hmMin(x.time) - hmMin(y.time));
+}
+/* 页面在夜间被隐藏较久，视为入睡迹象 */
+let hiddenAt = 0;
+let lastActiveAt = Date.now();
+['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(ev =>
+  window.addEventListener(ev, () => { lastActiveAt = Date.now(); }, { passive: true }));
+function checkHiddenSleep() {
+  if (!hiddenAt) return;
+  const at = hiddenAt;
+  const away = Date.now() - at;
+  hiddenAt = 0;
+  if (away < 5 * 60000) return;
+  const when = new Date(at);
+  if (!inNightWindow(when.getHours() * 60 + when.getMinutes())) return;
+  autoStartSleep(at, '检测到你已休息，自动开始记录睡眠');
+}
+/* 长时间未结束的睡眠，启动时补记，避免累积成一整天 */
+function reconcileStaleSession() {
+  if (!sleeperActive()) return;
+  const span = Date.now() - S.session.start;
+  if (span < 12 * 3600000) return;
+  const start = S.session.start;
+  const end = Math.min(Date.now(), start + 9 * 3600000);
+  S.sleeps.push({ date: dayKey(new Date(start)), start, end, minutes: Math.round((end - start) / 60000), score: sleepScore((end - start) / 60000), demo: false, kind: S.session.kind || 'night', estimated: true });
+  S.session = { start: null, end: null };
+  save();
+  toast('已自动补记昨晚的睡眠');
+}
+
 /* ============ 入睡 ============ */
 let sleepTick = null;
 let sleepStarting = false;
@@ -1745,10 +1832,13 @@ function onSleepTap(kind) {
   }
   startSleep(kind);
 }
-function startSleep(kind) {
-  S.session = { start: Date.now(), end: null, kind: kind === 'nap' ? 'nap' : 'night' };
+function startSleep(kind, at, auto) {
+  if (sleeperActive()) return;
+  S.session = { start: at || Date.now(), end: null, kind: kind === 'nap' ? 'nap' : 'night', auto: !!auto };
+  if (S.session.kind === 'night') S.meta.lastSleepAlarm = S.session.start;
   save();
   enterSleepUI();
+  if (auto) vibrate([40, 40, 60]);
 }
 function openSleepDevTools() {
   if (!S.session.start || S.session.end) return;
@@ -1760,15 +1850,22 @@ function openSleepDevTools() {
   $('#devMorning', sh.wrap).addEventListener('click', () => {
     sh.close();
     S.session.start = Date.now() - 450 * 60000;
-    wakeUp(true);
+    const m = wakeUp(true);
+    playAlarmSound();
+    showWake(m);
   });
 }
 function enterSleepUI() {
+  stopFocusNoise();
   $('#app').classList.add('is-sleeping');
   document.documentElement.dataset.theme = 'dark';
   const box = $('#sleepmode');
   if (box) box.classList.add('on');
   vibrate([90, 70, 90, 70, 140]);
+  const note = $('#smNote');
+  if (note) note.innerHTML = S.session.auto
+    ? '已检测到休息，自动开始记录。<br>明早醒来会为你算好这一晚。'
+    : '已经记下入睡时间。<br>明早闹钟会准时叫醒你。';
   tickSleep();
   clearInterval(sleepTick);
   sleepTick = setInterval(tickSleep, 1000);
@@ -1790,7 +1887,7 @@ function buildSleepMode() {
     '<div class="sm-core">' +
       '<svg class="moon" viewBox="0 0 24 24" fill="none" stroke="#EDE8DF" stroke-width="1" stroke-linecap="round"><path d="M20.4 14.2A8.6 8.6 0 0 1 9.8 3.6 8.6 8.6 0 1 0 20.4 14.2z"/></svg>' +
       '<h2>把屏幕关掉。</h2>' +
-      '<div class="note">已经记下入睡时间。<br>明早闹钟会准时叫醒你。</div>' +
+      '<div class="note" id="smNote">已经记下入睡时间。<br>明早闹钟会准时叫醒你。</div>' +
     '</div>' +
     '<div class="sm-bottom">' +
       '<div class="sm-timer" id="smTimer">00:00</div>' +
@@ -1802,7 +1899,11 @@ function buildSleepMode() {
   const timer = $('#smTimer', el);
   const startHold = () => {
     clearTimeout(holdTimer);
-    holdTimer = setTimeout(() => wakeUp(true), 1200);
+    holdTimer = setTimeout(() => {
+      const m = wakeUp(true);
+      playAlarmSound();
+      showWake(m);
+    }, 1200);
   };
   const stopHold = () => clearTimeout(holdTimer);
   timer.addEventListener('pointerdown', startHold);
@@ -1817,10 +1918,10 @@ function exitSleepUI() {
   clearInterval(sleepTick);
   applyTheme();
 }
-function wakeUp(isDemo) {
-  if (!S.session.start) return;
+function wakeUp(isDemo, endAt) {
+  if (!sleeperActive()) return false;
   const start = S.session.start;
-  const end = Date.now();
+  const end = Math.max(start + 60000, Math.min(Date.now(), endAt || Date.now()));
   const minutes = Math.max(1, Math.round((end - start) / 60000));
   const score = sleepScore(minutes);
   S.sleeps.push({ date: dayKey(new Date(start)), start, end, minutes, score, demo: !!isDemo, kind: S.session.kind || 'night' });
@@ -1829,11 +1930,13 @@ function wakeUp(isDemo) {
   save();
   exitSleepUI();
   vibrate([140, 90, 140, 90, 260]);
-  playAlarmSound();
-  showWake(minutes);
+  return minutes;
 }
 let alarmAudio = null;
+let alarmRingTimer = null;
 function stopAlarmSound() {
+  clearTimeout(alarmRingTimer);
+  alarmRingTimer = null;
   if (!alarmAudio) return;
   try { alarmAudio.pause(); alarmAudio.currentTime = 0; } catch (e) {}
   alarmAudio = null;
@@ -1841,7 +1944,8 @@ function stopAlarmSound() {
 function playAlarmSound(id) {
   stopAlarmSound();
   const sound = SOUNDS[id || S.settings.alarmSound] || SOUNDS.classic;
-  if (!sound) { chime(); return; }
+  const limit = Math.max(5, Number(S.settings.ringSeconds) || 30) * 1000;
+  if (!sound) { chime(); alarmRingTimer = setTimeout(stopAlarmSound, limit); return; }
   try {
     const audio = new Audio(sound.src);
     alarmAudio = audio;
@@ -1853,9 +1957,11 @@ function playAlarmSound(id) {
       alarmAudio = null;
       chime();
     });
+    alarmRingTimer = setTimeout(stopAlarmSound, limit);
   } catch (e) {
     alarmAudio = null;
     chime();
+    alarmRingTimer = setTimeout(stopAlarmSound, limit);
   }
 }
 function chime() {
@@ -1881,7 +1987,7 @@ function showWake(minutes) {
   const d = new Date();
   const w = $('#wake');
   $('#wakeDate').textContent = (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 · ' + nowClock();
-  $('#wakeNote').textContent = '昨晚 ' + fmtDuration(minutes);
+  $('#wakeNote').textContent = minutes ? '昨晚 ' + fmtDuration(minutes) : '今晚记得按下入睡';
   w.classList.add('on');
 }
 function buildWake() {
@@ -1898,47 +2004,77 @@ function buildWake() {
     '<div class="wake-btns">' +
       '<button class="wake-btn" id="wakeRemember">我记得</button>' +
       '<button class="wake-btn alt" id="wakeForget"><span class="dash">—</span><span class="sm">不记得了 · 没做梦</span></button>' +
+      '<button class="wake-stop" id="wakeStop">停止铃声</button>' +
       '<div class="wake-note" id="wakeNote"></div>' +
     '</div>';
   $('#layer').appendChild(el);
   $('#wakeRemember', el).addEventListener('click', () => {
+    stopAlarmSound();
     el.classList.remove('on');
     openDreamEditor();
   });
   $('#wakeForget', el).addEventListener('click', () => {
+    stopAlarmSound();
     el.classList.remove('on');
     nav('home');
   });
+  $('#wakeStop', el).addEventListener('click', () => { stopAlarmSound(); toast('铃声已停止'); });
 }
 
 /* ============ 闹钟轮询 ============ */
 let alarmTimer = null;
+let wakePromptOpen = false;
 function startAlarmLoop() {
-  if (S.session.start && !S.session.end) enterSleepUI();
+  reconcileStaleSession();
+  if (sleeperActive()) {
+    enterSleepUI();
+    const now = new Date();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    if (S.settings.autoWakeAsk && inWakeWindow(nowMin) && Date.now() - S.session.start > 2 * 3600000 && S.meta.wakePromptDate !== dayKey(now)) {
+      setTimeout(() => { if (sleeperActive()) showWakePrompt(null); }, 700);
+    }
+  }
   if (alarmTimer) return;
-  alarmTimer = setInterval(checkAlarms, 15000);
+  alarmTimer = setInterval(checkAlarms, 5000);
   checkAlarms();
 }
 function checkAlarms() {
-  const active = !!(S.session.start && !S.session.end);
   const d = new Date();
   const nowMin = d.getHours() * 60 + d.getMinutes();
   const today = dayKey(d);
+  /* 夜间长时间没有操作，也算入睡迹象 */
+  if (!document.hidden && !sleeperActive() && inNightWindow(nowMin) && Date.now() - lastActiveAt > 10 * 60000) {
+    if (autoStartSleep(lastActiveAt, '检测到你已休息，自动开始记录睡眠')) return;
+  }
   for (const a of S.alarms) {
     if (!a.on || !a.days.includes(isoDay(d))) continue;
     const kind = alarmKind(a);
-    if (kind === 'wake' && !active) continue;
-    if (kind === 'sleep' && active) continue;
+    if (kind === 'sleep' && sleeperActive()) continue;
     const parts = a.time.split(':').map(Number);
     const diff = nowMin - (parts[0] * 60 + parts[1]);
     if (diff < 0 || diff > 8) continue;
     const alarmStamp = new Date(d.getFullYear(), d.getMonth(), d.getDate(), parts[0], parts[1]).getTime();
-    if (kind === 'wake' && alarmStamp < S.session.start) continue;
+    if (kind === 'wake' && S.session.start && alarmStamp < S.session.start) continue;
     const fireKey = today + '|' + a.id;
     if (S.meta.lastFired === fireKey) continue;
     S.meta.lastFired = fireKey;
     save();
-    if (kind === 'wake') { wakeUp(false); return; }
+
+    if (kind === 'wake') {
+      if (S.meta.wakePromptDate === today) continue;
+      playAlarmSound();
+      if (S.settings.autoWakeAsk && inWakeWindow(nowMin)) {
+        showWakePrompt(a);
+      } else {
+        finishWake();
+      }
+      return;
+    }
+    /* 睡觉闹钟：自动开始记录 */
+    if (S.settings.autoSleep && !sleptRecently()) {
+      autoStartSleep(Date.now(), '睡觉闹钟已到，自动开始记录睡眠');
+      return;
+    }
     vibrate([80, 60, 120]);
     const sh = openSheet('睡觉闹钟',
       '<p class="sub">' + escapeHTML(a.label || '睡觉闹钟') + ' · 该准备睡觉了。</p>' +
@@ -1946,6 +2082,60 @@ function checkAlarms() {
       '<button class="btn ghost" data-close>稍后</button></div>', { done: '关闭' });
     $('#sleepNow', sh.wrap).addEventListener('click', () => { sh.close(); startSleep(); });
     return;
+  }
+}
+/* 早晨询问：今天哪个闹钟叫醒的 */
+function showWakePrompt(fired) {
+  if (wakePromptOpen) return;
+  wakePromptOpen = true;
+  const now = new Date();
+  const list = wakeAlarmsInWindow(now.getHours() * 60 + now.getMinutes());
+  const alarms = list.length ? list : (fired ? [fired] : []);
+  const sh = openSheet('早晨确认',
+    '<p class="sub">' + (sleeperActive() ? '昨晚的睡眠记录已准备好。' : '还没记录到昨晚的入睡时间。') +
+      '今天早上是哪个闹钟把你叫醒的？选好之后就能开始记录梦境。</p>' +
+    '<div class="card list" style="margin-top:14px">' +
+      alarms.map(a =>
+        '<button class="link-line" data-wake-alarm="' + a.id + '">' +
+          '<span class="setting-left"><span class="sync-logo">' + icon('clock') + '</span>' +
+            '<span><b class="wake-opt-time">' + a.time + '</b><span class="wake-opt-label">' + escapeHTML(a.label || '起床闹钟') + '</span></span>' +
+          '</span><span class="chev">' + icon('chev') + '</span></button>').join('') +
+      '<button class="link-line" data-wake-alarm="natural"><span class="setting-left"><span class="sync-logo">' + icon('moon') + '</span>' +
+        '<span><b class="wake-opt-time">自然醒</b><span class="wake-opt-label">不是闹钟叫醒的</span></span></span><span class="chev">' + icon('chev') + '</span></button>' +
+    '</div>' +
+    '<div class="btn-col"><button class="btn ghost" id="wakeMute">先关闭铃声</button></div>' +
+    '<div class="note-block">选择后会自动结束昨晚的睡眠记录，并打开梦境记录。之后今天的其他闹钟不会再重复询问。</div>', { done: '稍后' });
+  sh.wrap.style.zIndex = '96';
+  $('#wakeMute', sh.wrap).addEventListener('click', () => { stopAlarmSound(); toast('铃声已停止'); });
+  $$('[data-wake-alarm]', sh.wrap).forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.wakeAlarm;
+    const a = S.alarms.find(x => x.id === id);
+    sh.close();
+    wakePromptOpen = false;
+    if (a) {
+      const p = a.time.split(':').map(Number);
+      const t = new Date(); t.setHours(p[0], p[1], 0, 0);
+      finishWake(t.getTime());
+    } else finishWake();
+  }));
+  sh.wrap.addEventListener('click', e => {
+    if (e.target === $('.layer-mask', sh.wrap) || e.target.closest('[data-close]')) wakePromptOpen = false;
+  });
+}
+function finishWake(endAt) {
+  stopAlarmSound();
+  S.meta.wakePromptDate = dayKey();
+  save();
+  const minutes = sleeperActive() ? wakeUp(false, endAt) : 0;
+  showWake(minutes);
+  if (S.settings.dreamPrompt) {
+    setTimeout(() => {
+      const w = $('#wake');
+      if (w && w.classList.contains('on')) {
+        w.classList.remove('on');
+        openDreamEditor();
+      }
+    }, 900);
   }
 }
 /* ============ 睡眠页 ============ */
@@ -2040,15 +2230,15 @@ function renderSleepDashboard() {
         '</div>' +
       '</div>' : '') +
     '<div class="section">' +
-      '<div class="section-head"><span class="eyebrow">健康数据</span><span class="more">' + (h ? '已连接' : '未连接') + '</span></div>' +
+      '<div class="section-head"><span class="eyebrow">健康数据</span><span class="more">' + (h ? '已导入' : '未连接') + '</span></div>' +
       '<div class="card sync-card">' +
         '<div class="sync-row">' +
           '<div class="sync-logo">' + (h ? (h.app.indexOf('华为') === 0 ? 'HW' : 'MI') : '—') + '</div>' +
           '<div class="grow"><div class="t">' + (h ? h.app : '华为运动健康 · 小米运动健康') + '</div>' +
-            '<div class="d">' + (h ? '上次同步 ' + fmtClock(h.syncedAt) : '读取昨晚的睡眠记录') + '</div></div>' +
-          '<span class="pill ' + (h ? 'ok' : '') + '">' + (h ? '已连接' : '未连接') + '</span>' +
+            '<div class="d">' + (h ? '上次导入 ' + fmtClock(h.syncedAt) : '把昨晚的数据导入进来') + '</div></div>' +
+          '<span class="pill ' + (h ? 'ok' : '') + '">' + (h ? '已导入' : '未连接') + '</span>' +
         '</div>' +
-        '<button class="btn ghost sm" id="syncHealth" style="margin-top:14px">同步睡眠数据</button>' +
+        '<button class="btn ghost sm" id="syncHealth" style="margin-top:14px">' + (h ? '更新昨晚数据' : '导入昨晚数据') + '</button>' +
       '</div>' +
     '</div>' +
     '<div class="section">' +
@@ -2069,24 +2259,80 @@ function renderSleepDashboard() {
   if (sync) sync.addEventListener('click', openHealth);
 }
 function openHealth() {
-  const sh = openSheet('健康数据', 
-    '<p class="sub">读取昨晚的睡眠记录前，需要确认手机里已安装的健康应用。应用列表仅用于识别，不会读取其他内容。</p>' +
-    '<div class="card list" style="margin-top:16px">' +
-      '<button class="link-line" data-app="华为运动健康"><span class="setting-left"><span class="sync-logo">HW</span>华为运动健康</span><span class="chev">' + icon('chev') + '</span></button>' +
-      '<button class="link-line" data-app="小米运动健康"><span class="setting-left"><span class="sync-logo">MI</span>小米运动健康</span><span class="chev">' + icon('chev') + '</span></button>' +
+  const h = S.health && S.health.last;
+  const pick = S.health && S.health.app;
+  const sh = openSheet('健康数据',
+    '<p class="sub">先选择手机上使用的健康应用，再把昨晚的数据填进来。浏览器不能直接读取系统健康应用，所以这里用导入的方式完成连接。</p>' +
+    '<div class="card list" style="margin-top:14px">' +
+      ['华为运动健康', '小米运动健康'].map(app =>
+        '<button class="link-line" data-app="' + app + '"><span class="setting-left"><span class="sync-logo">' + (app.indexOf('华为') === 0 ? 'HW' : 'MI') + '</span>' + app +
+        (pick === app ? '<span class="health-on">已选择</span>' : '') + '</span><span class="chev">' + icon('chev') + '</span></button>').join('') +
     '</div>' +
-    '<div class="note-block">允许读取后，昨晚的睡眠时长、得分和睡眠阶段会显示在主页。你可以随时在这里重新同步。</div>', { done: '关闭' });
+    (h ? '<div class="health-linked"><div class="sync-logo">' + (h.app.indexOf('华为') === 0 ? 'HW' : 'MI') + '</div>' +
+      '<div class="grow"><b>' + h.app + '</b><span>上次导入 ' + fmtClock(h.syncedAt) + ' · ' + fmtDuration(h.minutes) + '</span></div>' +
+      '<button class="health-unlink" id="healthUnlink">断开</button></div>' : '') +
+    '<div class="field"><label>入睡时间</label><input class="input" id="healthSleep" type="time" value="23:00"></div>' +
+    '<div class="field"><label>起床时间</label><input class="input" id="healthWake" type="time" value="07:00"></div>' +
+    '<div class="field"><label>从健康 App 粘贴（可选）</label><textarea class="input health-paste" id="healthPaste" rows="3" placeholder="例如：昨晚 23:10 入睡，07:05 起床，共 7 小时 55 分"></textarea></div>' +
+    '<div class="btn-col"><button class="btn ghost sm" id="healthParse">自动识别粘贴内容</button>' +
+      '<button class="btn" id="healthSave">保存昨晚数据</button></div>' +
+    '<div class="note-block"><b>关于连接方式</b><br>华为运动健康与小米运动健康没有开放的网页接口，任何网页都无法直接读取它们的数据。这里通过导入完成：在健康 App 里查看昨晚的入睡与起床时间，填入上方即可。数据只保存在本机。</div>', { done: '关闭' });
+  sh.wrap.style.zIndex = '90';
 
   $$('[data-app]', sh.wrap).forEach(b => b.addEventListener('click', () => {
-    const app = b.dataset.app;
-    const base = 7 * 60 + 10 + Math.floor(Math.random() * 40);
-    const wake = new Date(); wake.setHours(7, 0 + Math.floor(Math.random() * 15), 0, 0);
-    const start = wake.getTime() - base * 60000;
-    S.health = { app, last: { app, minutes: base, score: sleepScore(base), start, end: wake.getTime(), syncedAt: Date.now() } };
-    save(); sh.close();
-    toast('睡眠数据已同步');
-    renderSleepDashboard();
+    S.health.app = b.dataset.app;
+    save();
+    $$('[data-app]', sh.wrap).forEach(x => {
+      const old = $('.health-on', x); if (old) old.remove();
+      if (x === b) x.querySelector('.setting-left').insertAdjacentHTML('beforeend', '<span class="health-on">已选择</span>');
+    });
+    toast('已选择 ' + b.dataset.app);
   }));
+
+  $('#healthParse', sh.wrap).addEventListener('click', () => {
+    const parsed = parseHealthText($('#healthPaste', sh.wrap).value);
+    if (parsed.sleep) $('#healthSleep', sh.wrap).value = parsed.sleep;
+    if (parsed.wake) $('#healthWake', sh.wrap).value = parsed.wake;
+    if (!parsed.sleep && !parsed.wake) { toast('没有识别到时间，请手动填写'); return; }
+    toast('已填入识别到的时间');
+  });
+
+  $('#healthSave', sh.wrap).addEventListener('click', () => {
+    if (!S.health.app) { toast('先选择健康应用'); return; }
+    const sleepHM = $('#healthSleep', sh.wrap).value;
+    const wakeHM = $('#healthWake', sh.wrap).value;
+    if (!sleepHM || !wakeHM) { toast('请填写入睡和起床时间'); return; }
+    const now = new Date();
+    const wake = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(wakeHM.split(':')[0]), Number(wakeHM.split(':')[1]), 0, 0);
+    if (wake.getTime() > now.getTime() + 30 * 60000) wake.setDate(wake.getDate() - 1);
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(sleepHM.split(':')[0]), Number(sleepHM.split(':')[1]), 0, 0);
+    if (start.getTime() >= wake.getTime()) start.setDate(start.getDate() - 1);
+    const minutes = Math.round((wake.getTime() - start.getTime()) / 60000);
+    if (minutes < 90 || minutes > 900) { toast('时长看起来不太对，请检查时间'); return; }
+    const health = { app: S.health.app, minutes, score: sleepScore(minutes), start: start.getTime(), end: wake.getTime(), syncedAt: Date.now(), source: 'import' };
+    S.health = { app: S.health.app, last: health };
+    save(); sh.close();
+    toast('已导入 ' + fmtDuration(minutes));
+    renderSleepDashboard();
+  });
+
+  const unlink = $('#healthUnlink', sh.wrap);
+  if (unlink) unlink.addEventListener('click', () => {
+    S.health = { app: '', last: null }; save(); sh.close();
+    toast('已断开健康数据');
+    renderSleepDashboard();
+  });
+}
+function parseHealthText(text) {
+  const out = { sleep: '', wake: '' };
+  const src = String(text || '');
+  const times = src.match(/([01]?\d|2[0-3])[:：]([0-5]\d)/g) || [];
+  times.slice(0, 2).forEach((t, i) => {
+    const [h, m] = t.replace('：', ':').split(':');
+    const v = PAD(Number(h)) + ':' + PAD(Number(m));
+    if (i === 0) out.sleep = v; else out.wake = v;
+  });
+  return out;
 }
 
 /* ============ 专注 ============ */
@@ -2340,6 +2586,8 @@ function updateFocusClock() {
   if (end) end.textContent = f.running && f.endAt ? '预计 ' + fmtClock(f.endAt) + ' 结束' : f.startedAt ? '本轮已进行 ' + focusClock(Math.max(0, duration - remaining)) : f.mode === 'focus' ? '完成 4 轮后进入长休息' : '离开屏幕，喝一点水';
 }
 function tickFocus() {
+  if (document.hidden) return;
+  if (!S.focus.running && currentView !== 'focus') return;
   if (S.focus.running && focusRemaining() <= 0) { completeFocusPhase(); return; }
   updateFocusClock();
 }
@@ -2583,6 +2831,7 @@ let draft = null;
 let recog = null;
 let doodle = { ready: false, dirty: false, ctx: null, canvas: null, drawing: false };
 function openDreamEditor() {
+  stopAlarmSound();
   draft = { text: '', drawing: '', images: [] };
   doodle = { ready: false, dirty: false, ctx: null, canvas: null, drawing: false };
   const d = new Date();
@@ -2914,7 +3163,8 @@ function renderMe() {
         '<button class="link-line" id="setAccount"><span class="setting-left">' + icon('user') + '账号与头像</span><span class="chev">' + icon('chev') + '</span></button>' +
         '<button class="link-line" id="setAI"><span class="setting-left">' + icon('chat') + 'AI 助理 <small>' + (S.ai.key ? '已连接' : '内置') + '</small></span><span class="chev">' + icon('chev') + '</span></button>' +
         '<button class="link-line" id="setTheme"><span class="setting-left">' + icon('slider') + '外观 <small>' + ({ auto: '跟随系统', light: '浅色', dark: '深色' }[S.settings.theme] || '') + '</small></span><span class="chev">' + icon('chev') + '</span></button>' +
-        '<button class="link-line" id="setSound"><span class="setting-left">' + icon('sound') + '起床铃声 <small>' + ((SOUNDS[S.settings.alarmSound] || SOUNDS.classic).name) + '</small></span><span class="chev">' + icon('chev') + '</span></button>' +
+        '<button class="link-line" id="setSleep"><span class="setting-left">' + icon('moon') + '睡眠自动化 <small>' + (S.settings.autoSleep ? '自动记录' : '仅手动') + ' · ' + S.settings.wakeFrom + '–' + S.settings.wakeTo + ' 起床确认</small></span><span class="chev">' + icon('chev') + '</span></button>' +
+        '<button class="link-line" id="setSound"><span class="setting-left">' + icon('sound') + '起床铃声 <small>' + ((SOUNDS[S.settings.alarmSound] || SOUNDS.classic).name) + ' · ' + S.settings.ringSeconds + ' 秒</small></span><span class="chev">' + icon('chev') + '</span></button>' +
         '<button class="link-line" id="setExport"><span class="setting-left">' + icon('download') + '导出 TXT</span><span class="chev">' + icon('chev') + '</span></button>' +
         '<button class="link-line" id="setGuide"><span class="setting-left">' + icon('book') + '使用指引</span><span class="chev">' + icon('chev') + '</span></button>' +
         '<button class="link-line" id="setAbout"><span class="setting-left">' + icon('shield') + '关于</span><span class="chev">' + icon('chev') + '</span></button>' +
@@ -2928,6 +3178,7 @@ function renderMe() {
   $('#setAccount').addEventListener('click', openLogin);
   $('#setAI').addEventListener('click', openAISettings);
   $('#setTheme').addEventListener('click', openThemeSheet);
+  $('#setSleep').addEventListener('click', openSleepAutoSheet);
   $('#setSound').addEventListener('click', openAlarmSoundSheet);
   $('#setExport').addEventListener('click', exportTXT);
   $('#setGuide').addEventListener('click', () => { closeAllLayers(); startOnboarding(); });
@@ -2993,6 +3244,51 @@ function openThemeSheet() {
     $$('[data-theme]', sh.wrap).forEach(x => x.classList.toggle('on', x === b));
   }));
 }
+function openSleepAutoSheet() {
+  let autoSleep = !!S.settings.autoSleep;
+  let autoWakeAsk = !!S.settings.autoWakeAsk;
+  let dreamPrompt = !!S.settings.dreamPrompt;
+  const sh = openSheet('睡眠自动化',
+    '<p class="sub">入睡和起床交给系统判断，你只需要在早上确认一次。</p>' +
+    '<div class="card settings-list" style="margin-top:14px">' +
+      '<div class="sched-row"><div>自动记录睡眠<small>睡觉闹钟或夜间离开手机后自动开始</small></div>' +
+        '<button class="switch ' + (autoSleep ? 'on' : '') + '" id="scAutoSleep" role="switch" aria-checked="' + autoSleep + '"></button></div>' +
+      '<div class="sched-row"><div>睡眠时段<small>只在这个时间内自动记录</small></div>' +
+        '<div class="sched-time"><input type="time" id="scSleepFrom" value="' + S.settings.sleepFrom + '"><i>至</i><input type="time" id="scSleepTo" value="' + S.settings.sleepTo + '"></div></div>' +
+      '<div class="sched-row"><div>起床确认<small>早晨询问哪个闹钟叫醒你</small></div>' +
+        '<button class="switch ' + (autoWakeAsk ? 'on' : '') + '" id="scWakeAsk" role="switch" aria-checked="' + autoWakeAsk + '"></button></div>' +
+      '<div class="sched-row"><div>询问时段<small>只在这个时间范围内询问</small></div>' +
+        '<div class="sched-time"><input type="time" id="scWakeFrom" value="' + S.settings.wakeFrom + '"><i>至</i><input type="time" id="scWakeTo" value="' + S.settings.wakeTo + '"></div></div>' +
+      '<div class="sched-row"><div>响铃时长<small>到时自动停止，也可以随时手动关闭</small></div>' +
+        '<div class="sched-num"><input type="number" id="scRing" min="5" max="300" step="5" value="' + S.settings.ringSeconds + '"><span>秒</span></div></div>' +
+      '<div class="sched-row"><div>自动记录梦境<small>选完起床闹钟后直接打开记录</small></div>' +
+        '<button class="switch ' + (dreamPrompt ? 'on' : '') + '" id="scDream" role="switch" aria-checked="' + dreamPrompt + '"></button></div>' +
+    '</div>' +
+    '<div class="note-block">自动记录会在两种情况下开始：睡觉闹钟到点，或夜间你把手机放下一段时间。记录开始后仍然可以长按计时退出。</div>', { done: '保存' });
+
+  const bind = (id, get, set) => {
+    const b = $(id, sh.wrap);
+    b.addEventListener('click', () => { set(!get()); b.classList.toggle('on', get()); b.setAttribute('aria-checked', get()); });
+  };
+  bind('#scAutoSleep', () => autoSleep, v => autoSleep = v);
+  bind('#scWakeAsk', () => autoWakeAsk, v => autoWakeAsk = v);
+  bind('#scDream', () => dreamPrompt, v => dreamPrompt = v);
+
+  sh.wrap.addEventListener('click', e => {
+    if (!e.target.closest('[data-close]')) return;
+    const t = (id) => $(id, sh.wrap).value || '00:00';
+    S.settings.autoSleep = autoSleep;
+    S.settings.autoWakeAsk = autoWakeAsk;
+    S.settings.dreamPrompt = dreamPrompt;
+    S.settings.sleepFrom = t('#scSleepFrom');
+    S.settings.sleepTo = t('#scSleepTo');
+    S.settings.wakeFrom = t('#scWakeFrom');
+    S.settings.wakeTo = t('#scWakeTo');
+    S.settings.ringSeconds = Math.max(5, Math.min(300, Math.round(Number($('#scRing', sh.wrap).value) || 30)));
+    save(); renderMe();
+    toast('自动化设置已保存');
+  });
+}
 function openAlarmSoundSheet() {
   const sh = openSheet('起床铃声',
     '<div class="card settings-list">' + Object.entries(SOUNDS).map(([id, sound]) =>
@@ -3000,7 +3296,7 @@ function openAlarmSoundSheet() {
         '<button class="link-line" data-sound="' + id + '"><span class="setting-left">' + icon('sound') + sound.name + '</span><span class="chev sound-selected">' + (S.settings.alarmSound === id ? icon('check') : '') + '</span></button>' +
         '<button class="sound-preview" data-preview="' + id + '">试听</button>' +
       '</div>').join('') + '</div>' +
-    '<div class="hint">点铃声名称进行选择，点“试听”播放。铃声来自 Mixkit 与 Dijital Eşik，已内嵌，可离线使用。</div>', { done: '完成' });
+    '<div class="hint">点铃声名称进行选择，点“试听”播放。铃声来自 Mixkit 与 Dijital Eşik，已内嵌，可离线使用。播放超过 ' + S.settings.ringSeconds + ' 秒会自动停止，也可以在早晨页面手动关闭。</div>', { done: '完成' });
   $$('[data-sound]', sh.wrap).forEach(b => b.addEventListener('click', () => {
     S.settings.alarmSound = b.dataset.sound;
     save();
@@ -3359,10 +3655,13 @@ function finishOnboarding() {
 buildSleepMode();
 buildWake();
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { tickSleep(); checkAlarms(); tickFocus(); requestFocusWakeLock(); }
+  if (document.hidden) { hiddenAt = Date.now(); stopFocusNoise(); return; }
+  checkHiddenSleep();
+  tickSleep(); checkAlarms(); tickFocus(); requestFocusWakeLock();
+  if (S.focus.running) startFocusNoise();
 });
 window.addEventListener('pageshow', () => { tickSleep(); tickFocus(); });
-setInterval(tickFocus, 500);
+setInterval(tickFocus, 1000);
 tickFocus();
 boot();
 </script>
